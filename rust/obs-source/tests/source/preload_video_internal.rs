@@ -2,7 +2,8 @@
 //! source and its preload frame, mirroring every
 //! `test_source_preload_video_internal` case plus the worker's own NULL
 //! source and destroying checks (which the public entry never reaches), the
-//! order of every step and the scope of `async_mutex`.
+//! order of every step and the scopes of `async_preload_mutex` and
+//! `async_mutex`.
 use core::ffi::CStr;
 use obs_source::frame_copy::Shape;
 use obs_source::preload_video_internal::{Host, preload_video_internal};
@@ -12,6 +13,8 @@ use std::cell::RefCell;
 enum Event {
     NullSource(&'static CStr),
     Destroying,
+    LockPreload,
+    UnlockPreload,
     PreloadShape,
     FrameShape,
     /// The preload frame destroyed (its id, 0 for none).
@@ -40,6 +43,7 @@ struct State {
     next_id: u32,
     last_frame_ts: u64,
     async_locked: bool,
+    preload_locked: bool,
     events: Vec<Event>,
 }
 
@@ -62,7 +66,12 @@ impl Model {
         self.0.borrow_mut().events.push(event);
     }
     fn unlocked(&self) -> bool {
-        !self.0.borrow().async_locked
+        !self.0.borrow().async_locked && !self.0.borrow().preload_locked
+    }
+    /// The preload frame is only touched under `async_preload_mutex`, and not
+    /// under `async_mutex`, which the graphics thread's tick waits for.
+    fn preload_only(&self) -> bool {
+        self.0.borrow().preload_locked && !self.0.borrow().async_locked
     }
     fn preload(&self) -> Option<(u32, Shape)> {
         self.0.borrow().preload
@@ -84,24 +93,35 @@ impl Host for Model {
         self.push(Event::Destroying);
         self.0.borrow().destroying
     }
-    fn preload_shape(&self, (): ()) -> Option<Shape> {
+    fn lock_preload(&self, (): ()) {
         assert!(self.unlocked());
+        assert!(!self.0.borrow().preload_locked);
+        self.0.borrow_mut().preload_locked = true;
+        self.push(Event::LockPreload);
+    }
+    fn unlock_preload(&self, (): ()) {
+        assert!(self.0.borrow().preload_locked);
+        self.0.borrow_mut().preload_locked = false;
+        self.push(Event::UnlockPreload);
+    }
+    fn preload_shape(&self, (): ()) -> Option<Shape> {
+        assert!(self.preload_only());
         self.push(Event::PreloadShape);
         self.preload().map(|(_, shape)| shape)
     }
     fn frame_shape(&self, frame: Frame) -> Shape {
-        assert!(self.unlocked());
+        assert!(self.preload_only());
         self.push(Event::FrameShape);
         frame.shape
     }
     fn destroy_preload(&self, (): ()) {
-        assert!(self.unlocked());
+        assert!(self.preload_only());
         let id = self.preload().map_or(0, |(id, _)| id);
         self.push(Event::DestroyPreload(id));
         // The field still names the freed frame until the create.
     }
     fn create_preload(&self, (): (), frame: Frame) {
-        assert!(self.unlocked());
+        assert!(self.preload_only());
         let mut s = self.0.borrow_mut();
         let id = s.next_id;
         s.next_id += 1;
@@ -109,7 +129,7 @@ impl Host for Model {
         s.events.push(Event::CreatePreload(id, frame.shape));
     }
     fn copy_to_preload(&self, (): (), frame: Frame) {
-        assert!(self.unlocked(), "the copy runs outside async_mutex");
+        assert!(self.preload_only());
         let id = self.preload().map_or(0, |(id, _)| id);
         self.push(Event::CopyToPreload(id, frame.timestamp));
     }
@@ -154,11 +174,13 @@ const BGRA_2X2: Shape = shape(BGRA, 2, 2);
 fn recreated(old: u32, new: u32, f: Frame) -> Vec<Event> {
     vec![
         Event::Destroying,
+        Event::LockPreload,
         Event::PreloadShape,
         Event::FrameShape,
         Event::DestroyPreload(old),
         Event::CreatePreload(new, f.shape),
         Event::CopyToPreload(new, f.timestamp),
+        Event::UnlockPreload,
         Event::LockAsync,
         Event::SetLastFrameTs(f.timestamp),
         Event::UnlockAsync,
@@ -169,9 +191,11 @@ fn recreated(old: u32, new: u32, f: Frame) -> Vec<Event> {
 fn reused(id: u32, f: Frame) -> Vec<Event> {
     vec![
         Event::Destroying,
+        Event::LockPreload,
         Event::PreloadShape,
         Event::FrameShape,
         Event::CopyToPreload(id, f.timestamp),
+        Event::UnlockPreload,
         Event::LockAsync,
         Event::SetLastFrameTs(f.timestamp),
         Event::UnlockAsync,

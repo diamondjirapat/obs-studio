@@ -31,6 +31,8 @@ unsafe extern "C" {
     fn obs_source_preloaded_video_mark_fresh(source: *mut c_void);
     fn obs_source_preloaded_video_mark_active(source: *mut c_void);
     fn obs_source_preloaded_video_leave_graphics();
+    fn obs_source_preloaded_video_lock_preload(source: *mut c_void);
+    fn obs_source_preloaded_video_unlock_preload(source: *mut c_void);
     fn obs_source_preloaded_video_lock_async(source: *mut c_void);
     fn obs_source_preloaded_video_last_frame_ts(source: *const c_void) -> u64;
     fn obs_source_preloaded_video_unlock_async(source: *mut c_void);
@@ -95,6 +97,14 @@ impl Host for Libobs {
     fn leave_graphics(&self) {
         // SAFETY: pairs the enter above.
         unsafe { obs_source_preloaded_video_leave_graphics() }
+    }
+    fn lock_preload(&self, source: *mut c_void) {
+        // SAFETY: a live, non-null source; the core pairs the two calls.
+        unsafe { obs_source_preloaded_video_lock_preload(source) }
+    }
+    fn unlock_preload(&self, source: *mut c_void) {
+        // SAFETY: a live source whose async_preload_mutex this call locked.
+        unsafe { obs_source_preloaded_video_unlock_preload(source) }
     }
     fn lock_async(&self, source: *mut c_void) {
         // SAFETY: a live, non-null source.

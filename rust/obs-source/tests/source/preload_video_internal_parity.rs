@@ -54,6 +54,8 @@ unsafe extern "C" {
 
     // The production adapters, for the mutants.
     fn obs_source_preload_internal_destroying(source: *const c_void) -> bool;
+    fn obs_source_preload_internal_lock_preload(source: *mut c_void);
+    fn obs_source_preload_internal_unlock_preload(source: *mut c_void);
     fn obs_source_preload_internal_preload_shape(
         source: *const c_void,
         shape: *mut obs_source_frame_copy_shape,
@@ -109,6 +111,7 @@ enum Ptr {
     Null,
     Source,
     AsyncMutex,
+    PreloadMutex,
     /// The preload frame the source started with.
     Preload,
     /// The frame of call n.
@@ -218,7 +221,7 @@ fn run(case: &Case, preload: Preload) -> Outcome {
             case.last_frame_ts,
         );
         assert!(!source.is_null());
-        let mut addresses = [core::ptr::null::<c_void>(); 2];
+        let mut addresses = [core::ptr::null::<c_void>(); 3];
         oracle_pvi_addresses(source, addresses.as_mut_ptr());
         let frames: Vec<*mut c_void> = case
             .calls
@@ -232,6 +235,7 @@ fn run(case: &Case, preload: Preload) -> Outcome {
         let mut roles: Roles = vec![
             (source.cast_const(), Ptr::Source),
             (addresses[0], Ptr::AsyncMutex),
+            (addresses[2], Ptr::PreloadMutex),
         ];
         if !addresses[1].is_null() {
             roles.push((addresses[1], Ptr::Preload));
@@ -303,6 +307,8 @@ enum Mutant {
     CopyUnderLock,
     /// Writes `last_frame_ts` without `async_mutex`.
     UnlockedTimestamp,
+    /// Copies the frame after `async_preload_mutex` is let go (#7869).
+    CopyAfterUnlock,
 }
 
 fn mutant_preload(mutant: Mutant, source: *mut c_void, frame: *const c_void) {
@@ -319,6 +325,7 @@ fn mutant_preload(mutant: Mutant, source: *mut c_void, frame: *const c_void) {
         {
             return;
         }
+        obs_source_preload_internal_lock_preload(source);
         let mut preload = obs_source_frame_copy_shape::default();
         let has = obs_source_preload_internal_preload_shape(source, &raw mut preload);
         let shape = obs_source_preload_internal_frame_shape(frame);
@@ -333,11 +340,18 @@ fn mutant_preload(mutant: Mutant, source: *mut c_void, frame: *const c_void) {
         if matches!(mutant, Mutant::CopyUnderLock) {
             obs_source_preload_internal_lock_async(source);
             obs_source_preload_internal_copy(source, frame);
+            obs_source_preload_internal_unlock_preload(source);
             set_last_frame_ts(source, frame);
             obs_source_preload_internal_unlock_async(source);
             return;
         }
-        obs_source_preload_internal_copy(source, frame);
+        if matches!(mutant, Mutant::CopyAfterUnlock) {
+            obs_source_preload_internal_unlock_preload(source);
+            obs_source_preload_internal_copy(source, frame);
+        } else {
+            obs_source_preload_internal_copy(source, frame);
+            obs_source_preload_internal_unlock_preload(source);
+        }
         if matches!(mutant, Mutant::UnlockedTimestamp) {
             set_last_frame_ts(source, frame);
             return;
@@ -359,6 +373,7 @@ mutant_fn!(m_no_destroying, Mutant::NoDestroyingCheck);
 mutant_fn!(m_ignores_height, Mutant::IgnoresHeight);
 mutant_fn!(m_copy_under_lock, Mutant::CopyUnderLock);
 mutant_fn!(m_unlocked_timestamp, Mutant::UnlockedTimestamp);
+mutant_fn!(m_copy_after_unlock, Mutant::CopyAfterUnlock);
 
 /// Serializes the runs: the oracle's event log and log capture are process
 /// globals (each test also runs in its own isolated child, which owns the
@@ -473,6 +488,7 @@ fn pins_the_characterized_sequence() {
     let fresh = |frame: usize, created: usize, shape: Shape, ts: u64| {
         vec![
             (3, [Ptr::Source, Ptr::Null], [0; 3]),
+            (1, [Ptr::PreloadMutex, Ptr::Null], [0; 3]),
             (
                 5,
                 [
@@ -487,6 +503,7 @@ fn pins_the_characterized_sequence() {
                 [shape.0 as u64, u64::from(shape.1), u64::from(shape.2)],
             ),
             (6, [Ptr::Created(created), Ptr::Frame(frame)], [ts, 0, 0]),
+            (2, [Ptr::PreloadMutex, Ptr::Null], [0; 3]),
             (1, [Ptr::AsyncMutex, Ptr::Null], [0; 3]),
             (2, [Ptr::AsyncMutex, Ptr::Null], [0; 3]),
         ]
@@ -498,7 +515,9 @@ fn pins_the_characterized_sequence() {
         (
             vec![
                 (3, [Ptr::Source, Ptr::Null], [0; 3]),
+                (1, [Ptr::PreloadMutex, Ptr::Null], [0; 3]),
                 (6, [Ptr::Created(0), Ptr::Frame(2)], [200, 0, 0]),
+                (2, [Ptr::PreloadMutex, Ptr::Null], [0; 3]),
                 (1, [Ptr::AsyncMutex, Ptr::Null], [0; 3]),
                 (2, [Ptr::AsyncMutex, Ptr::Null], [0; 3]),
             ],
@@ -543,6 +562,7 @@ fn rejects_mutants() {
         (m_ignores_height as Preload, &taller),
         (m_copy_under_lock as Preload, &same),
         (m_unlocked_timestamp as Preload, &same),
+        (m_copy_after_unlock as Preload, &same),
     ] {
         let _guard = LOCK
             .lock()

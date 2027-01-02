@@ -34,6 +34,7 @@ void obs_source_set_video_frame_internal(obs_source_t *source, const struct obs_
 
 	obs_enter_graphics();
 
+	pthread_mutex_lock(&source->async_preload_mutex);
 	if (preload_frame_changed(source, frame)) {
 		obs_source_frame_destroy(source->async_preload_frame);
 		source->async_preload_frame = obs_source_frame_create(frame->format, frame->width, frame->height);
@@ -42,6 +43,7 @@ void obs_source_set_video_frame_internal(obs_source_t *source, const struct obs_
 	obs_source_frame_copy(source->async_preload_frame, frame);
 	set_async_texture_size(source, source->async_preload_frame);
 	update_async_textures(source, source->async_preload_frame, source->async_textures, source->async_texrender);
+	pthread_mutex_unlock(&source->async_preload_mutex);
 	os_atomic_set_bool(&source->async_textures_stale, false);
 
 	pthread_mutex_lock(&source->async_mutex);

@@ -10,6 +10,20 @@ bool obs_source_preload_internal_destroying(const obs_source_t *source)
 	return destroying(source);
 }
 
+/* async_preload_mutex (#7869). obs_source_set_video_frame_internal() uses these
+ * two as well. */
+void obs_source_preload_internal_lock_preload(obs_source_t *source);
+void obs_source_preload_internal_lock_preload(obs_source_t *source)
+{
+	pthread_mutex_lock(&source->async_preload_mutex);
+}
+
+void obs_source_preload_internal_unlock_preload(obs_source_t *source);
+void obs_source_preload_internal_unlock_preload(obs_source_t *source)
+{
+	pthread_mutex_unlock(&source->async_preload_mutex);
+}
+
 /* frame_copy_shape(source->async_preload_frame) into *shape; false (and
  * *shape untouched) when there is no preload frame. */
 bool obs_source_preload_internal_preload_shape(const obs_source_t *source, struct obs_source_frame_copy_shape *shape);

@@ -13,6 +13,8 @@ use std::cell::RefCell;
 enum Event {
     NullSource(&'static CStr),
     EnterGraphics,
+    LockPreload,
+    UnlockPreload,
     PreloadShape,
     FrameShape,
     /// The preload frame destroyed (its id, 0 for none).
@@ -52,6 +54,7 @@ struct State {
     last_frame_ts: u64,
     in_graphics: bool,
     async_locked: bool,
+    preload_locked: bool,
     events: Vec<Event>,
 }
 
@@ -84,6 +87,11 @@ impl Model {
         assert!(self.in_graphics(), "runs inside the graphics context");
         assert!(self.unlocked(), "runs outside async_mutex");
     }
+    /// A graphics step on the preload frame, under `async_preload_mutex`.
+    fn preload_step(&self) {
+        self.graphics_step();
+        assert!(self.0.borrow().preload_locked);
+    }
     fn preload(&self) -> Option<(u32, Shape)> {
         self.0.borrow().preload
     }
@@ -100,7 +108,7 @@ impl Model {
         self.0.borrow().textures_stale
     }
     fn settled(&self) -> bool {
-        !self.in_graphics() && self.unlocked()
+        !self.in_graphics() && self.unlocked() && !self.0.borrow().preload_locked
     }
 }
 
@@ -116,24 +124,35 @@ impl Host for Model {
         self.0.borrow_mut().in_graphics = true;
         self.push(Event::EnterGraphics);
     }
-    fn preload_shape(&self, (): ()) -> Option<Shape> {
+    fn lock_preload(&self, (): ()) {
         self.graphics_step();
+        assert!(!self.0.borrow().preload_locked);
+        self.0.borrow_mut().preload_locked = true;
+        self.push(Event::LockPreload);
+    }
+    fn unlock_preload(&self, (): ()) {
+        assert!(self.0.borrow().preload_locked);
+        self.0.borrow_mut().preload_locked = false;
+        self.push(Event::UnlockPreload);
+    }
+    fn preload_shape(&self, (): ()) -> Option<Shape> {
+        self.preload_step();
         self.push(Event::PreloadShape);
         self.preload().map(|(_, shape)| shape)
     }
     fn frame_shape(&self, frame: Frame) -> Shape {
-        self.graphics_step();
+        self.preload_step();
         self.push(Event::FrameShape);
         frame.shape
     }
     fn destroy_preload(&self, (): ()) {
-        self.graphics_step();
+        self.preload_step();
         let id = self.preload_id();
         self.push(Event::DestroyPreload(id));
         // The field still names the freed frame until the create.
     }
     fn create_preload(&self, (): (), frame: Frame) {
-        self.graphics_step();
+        self.preload_step();
         let mut s = self.0.borrow_mut();
         let id = s.next_id;
         s.next_id += 1;
@@ -141,13 +160,13 @@ impl Host for Model {
         s.events.push(Event::CreatePreload(id, frame.shape));
     }
     fn copy_to_preload(&self, (): (), frame: Frame) {
-        self.graphics_step();
+        self.preload_step();
         let id = self.preload_id();
         self.0.borrow_mut().copied = Some((id, frame.timestamp));
         self.push(Event::CopyToPreload(id, frame.timestamp));
     }
     fn set_texture_size(&self, (): ()) {
-        self.graphics_step();
+        self.preload_step();
         let id = self.preload_id();
         assert!(
             self.0.borrow().copied.is_some_and(|(c, _)| c == id),
@@ -158,7 +177,7 @@ impl Host for Model {
         self.push(Event::SetTextureSize(id));
     }
     fn update_textures(&self, (): ()) {
-        self.graphics_step();
+        self.preload_step();
         assert_eq!(
             self.texture_shape(),
             self.preload().map(|(_, shape)| shape),
@@ -169,11 +188,13 @@ impl Host for Model {
     }
     fn mark_textures_fresh(&self, (): ()) {
         self.graphics_step();
+        assert!(!self.0.borrow().preload_locked);
         self.0.borrow_mut().textures_stale = false;
         self.push(Event::MarkTexturesFresh);
     }
     fn lock_async(&self, (): ()) {
         self.graphics_step();
+        assert!(!self.0.borrow().preload_locked);
         self.0.borrow_mut().async_locked = true;
         self.push(Event::LockAsync);
     }
@@ -194,6 +215,7 @@ impl Host for Model {
     }
     fn leave_graphics(&self) {
         self.graphics_step();
+        assert!(!self.0.borrow().preload_locked);
         self.0.borrow_mut().in_graphics = false;
         self.push(Event::LeaveGraphics);
     }
@@ -216,11 +238,12 @@ const fn frame(shape: Shape, timestamp: u64) -> Frame {
 const BGRA_2X2: Shape = shape(BGRA, 2, 2);
 
 /// The events after the preload frame (id `id`) is settled.
-fn tail(id: u32, f: Frame) -> [Event; 8] {
+fn tail(id: u32, f: Frame) -> [Event; 9] {
     [
         Event::CopyToPreload(id, f.timestamp),
         Event::SetTextureSize(id),
         Event::UpdateTextures(id),
+        Event::UnlockPreload,
         Event::MarkTexturesFresh,
         Event::LockAsync,
         Event::SetLastFrameTs(f.timestamp),
@@ -234,6 +257,7 @@ fn tail(id: u32, f: Frame) -> [Event; 8] {
 fn recreated(old: u32, new: u32, f: Frame) -> Vec<Event> {
     let mut events = vec![
         Event::EnterGraphics,
+        Event::LockPreload,
         Event::PreloadShape,
         Event::FrameShape,
         Event::DestroyPreload(old),
@@ -245,7 +269,12 @@ fn recreated(old: u32, new: u32, f: Frame) -> Vec<Event> {
 
 /// The events of a call that reuses preload frame `id`.
 fn reused(id: u32, f: Frame) -> Vec<Event> {
-    let mut events = vec![Event::EnterGraphics, Event::PreloadShape, Event::FrameShape];
+    let mut events = vec![
+        Event::EnterGraphics,
+        Event::LockPreload,
+        Event::PreloadShape,
+        Event::FrameShape,
+    ];
     events.extend(tail(id, f));
     events
 }

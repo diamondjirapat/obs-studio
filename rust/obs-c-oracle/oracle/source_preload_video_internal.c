@@ -134,7 +134,7 @@ size_t oracle_pvi_events(int *kinds, const void **ptrs, uint64_t *nums, size_t m
 	return count;
 }
 
-/* A source as obs_source_init() leaves its async_mutex, with the given
+/* A source as obs_source_init() leaves its two async mutexes, with the given
  * state; with `preload`, a preload frame of the given shape. */
 struct obs_source *oracle_pvi_source_new(bool destroying, bool preload, int format, uint32_t width, uint32_t height,
 					 uint64_t last_frame_ts);
@@ -143,6 +143,11 @@ struct obs_source *oracle_pvi_source_new(bool destroying, bool preload, int form
 {
 	struct obs_source *source = bzalloc(sizeof(*source));
 	if (pthread_mutex_init_recursive(&source->async_mutex) != 0) {
+		bfree(source);
+		return NULL;
+	}
+	if (pthread_mutex_init(&source->async_preload_mutex, NULL) != 0) {
+		pthread_mutex_destroy(&source->async_mutex);
 		bfree(source);
 		return NULL;
 	}
@@ -162,16 +167,19 @@ void oracle_pvi_source_free(struct obs_source *source);
 void oracle_pvi_source_free(struct obs_source *source)
 {
 	pthread_mutex_destroy(&source->async_mutex);
+	pthread_mutex_destroy(&source->async_preload_mutex);
 	bfree(source->async_preload_frame);
 	bfree(source);
 }
 
-/* The source's async_mutex and preload frame, for the roles. */
+/* The source's async_mutex, preload frame and async_preload_mutex, for the
+ * roles. */
 void oracle_pvi_addresses(const struct obs_source *source, const void **out);
 void oracle_pvi_addresses(const struct obs_source *source, const void **out)
 {
 	out[0] = &source->async_mutex;
 	out[1] = source->async_preload_frame;
+	out[2] = &source->async_preload_mutex;
 }
 
 /* The state the call may change: the preload frame, its shape and

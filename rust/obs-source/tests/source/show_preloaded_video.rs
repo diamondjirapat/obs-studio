@@ -8,6 +8,8 @@ use std::cell::RefCell;
 enum Event {
     NullSource(&'static core::ffi::CStr),
     Destroying,
+    LockPreload,
+    UnlockPreload,
     HasPreload,
     EnterGraphics,
     SetTextureSize,
@@ -35,6 +37,7 @@ struct State {
     now: u64,
     in_graphics: bool,
     async_locked: bool,
+    preload_locked: bool,
     audio_locked: bool,
     textures_stale: bool,
     active: bool,
@@ -64,12 +67,17 @@ impl Model {
     /// No graphics context and no mutex held.
     fn idle(&self) -> bool {
         let s = self.0.borrow();
-        !s.in_graphics && !s.async_locked && !s.audio_locked
+        !s.in_graphics && !s.async_locked && !s.audio_locked && !s.preload_locked
     }
     /// Only the graphics context held.
     fn graphics_only(&self) -> bool {
         let s = self.0.borrow();
-        s.in_graphics && !s.async_locked && !s.audio_locked
+        s.in_graphics && !s.async_locked && !s.audio_locked && !s.preload_locked
+    }
+    /// The graphics context held, then `async_preload_mutex`.
+    fn graphics_then_preload(&self) -> bool {
+        let s = self.0.borrow();
+        s.in_graphics && !s.async_locked && !s.audio_locked && s.preload_locked
     }
     /// Only the audio buffer mutex held.
     fn audio_only(&self) -> bool {
@@ -103,8 +111,19 @@ impl Host for Model {
         self.push(Event::Destroying);
         self.0.borrow().destroying
     }
+    fn lock_preload(&self, (): ()) {
+        assert!(self.idle() || self.graphics_only());
+        assert!(!self.0.borrow().preload_locked);
+        self.0.borrow_mut().preload_locked = true;
+        self.push(Event::LockPreload);
+    }
+    fn unlock_preload(&self, (): ()) {
+        assert!(self.0.borrow().preload_locked);
+        self.0.borrow_mut().preload_locked = false;
+        self.push(Event::UnlockPreload);
+    }
     fn has_preload_frame(&self, (): ()) -> bool {
-        assert!(self.idle());
+        assert!(self.0.borrow().preload_locked);
         self.push(Event::HasPreload);
         self.0.borrow().preload
     }
@@ -114,11 +133,11 @@ impl Host for Model {
         self.push(Event::EnterGraphics);
     }
     fn set_texture_size(&self, (): ()) {
-        assert!(self.graphics_only());
+        assert!(self.graphics_then_preload());
         self.push(Event::SetTextureSize);
     }
     fn update_textures(&self, (): ()) {
-        assert!(self.graphics_only());
+        assert!(self.graphics_then_preload());
         self.push(Event::UpdateTextures);
     }
     fn mark_textures_fresh(&self, (): ()) {
@@ -207,7 +226,15 @@ fn destroying_source_is_left_alone() {
 fn without_preload_frame_is_left_alone() {
     let model = Model::new(false, false, false);
     show_preloaded_video(&model, Some(()));
-    assert_eq!(model.events(), [Event::Destroying, Event::HasPreload]);
+    assert_eq!(
+        model.events(),
+        [
+            Event::Destroying,
+            Event::LockPreload,
+            Event::HasPreload,
+            Event::UnlockPreload
+        ]
+    );
     let s = model.0.borrow();
     assert!(s.textures_stale && !s.active);
 }
@@ -215,10 +242,14 @@ fn without_preload_frame_is_left_alone() {
 fn shown(clock: &[Event], sys_ts: u64) -> Vec<Event> {
     let mut events = vec![
         Event::Destroying,
+        Event::LockPreload,
         Event::HasPreload,
+        Event::UnlockPreload,
         Event::EnterGraphics,
+        Event::LockPreload,
         Event::SetTextureSize,
         Event::UpdateTextures,
+        Event::UnlockPreload,
         Event::MarkFresh,
         Event::MarkActive,
         Event::LeaveGraphics,

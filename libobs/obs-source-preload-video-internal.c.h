@@ -35,12 +35,14 @@ void obs_source_preload_video_internal(obs_source_t *source, const struct obs_so
 	if (!frame)
 		return;
 
+	pthread_mutex_lock(&source->async_preload_mutex);
 	if (preload_frame_changed(source, frame)) {
 		obs_source_frame_destroy(source->async_preload_frame);
 		source->async_preload_frame = obs_source_frame_create(frame->format, frame->width, frame->height);
 	}
 
 	obs_source_frame_copy(source->async_preload_frame, frame);
+	pthread_mutex_unlock(&source->async_preload_mutex);
 
 	pthread_mutex_lock(&source->async_mutex);
 	source->last_frame_ts = frame->timestamp;

@@ -2945,6 +2945,10 @@ area.
   `flvflags=add_keyframe_index` (FLV), no longer lose or damage the end of
   the recording. Mostly short recordings were affected. *All*, pending merge.
   Issue [#7970](https://github.com/obs-rust/obs-studio/issues/7970).
+- Restarting a media source while its next first frame loads no longer crashes
+  OBS or shows a picture mixed from two frames. This could happen when the
+  new file has another size than the last one. *All*, pending merge. Issue
+  [#7869](https://github.com/obs-rust/obs-studio/issues/7869).
 - A Hybrid MP4 or MOV recording still opens when its H.264 or HEVC encoder
   reports no header data. Before, players refused the whole file, the sound
   included. The log names the encoder. *All*, pending merge. Issue

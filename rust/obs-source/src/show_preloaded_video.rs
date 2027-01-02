@@ -40,6 +40,11 @@ pub trait Host {
     fn null_source(&self, func: &'static CStr);
     /// `destroying(source)`.
     fn destroying(&self, source: Self::Source) -> bool;
+    /// `pthread_mutex_lock(&source->async_preload_mutex)`, which guards the
+    /// preload frame. Inside graphics, never around it.
+    fn lock_preload(&self, source: Self::Source);
+    /// `pthread_mutex_unlock(&source->async_preload_mutex)`.
+    fn unlock_preload(&self, source: Self::Source);
     /// `source->async_preload_frame != NULL`.
     fn has_preload_frame(&self, source: Self::Source) -> bool;
     /// `obs_enter_graphics()`.
@@ -85,13 +90,23 @@ pub fn show_preloaded_video<H: Host>(host: &H, source: Option<H::Source>) {
         host.null_source(c"obs_source_show_preloaded_video");
         return;
     };
-    if host.destroying(source) || !host.has_preload_frame(source) {
+    if host.destroying(source) {
+        return;
+    }
+    // Once there is a frame, there always is one: it is only replaced, under
+    // this lock. It is let go here because graphics comes first.
+    host.lock_preload(source);
+    let has_frame = host.has_preload_frame(source);
+    host.unlock_preload(source);
+    if !has_frame {
         return;
     }
 
     host.enter_graphics();
+    host.lock_preload(source);
     host.set_texture_size(source);
     host.update_textures(source);
+    host.unlock_preload(source);
     host.mark_textures_fresh(source);
     host.mark_active(source);
     host.leave_graphics();

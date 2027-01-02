@@ -101,7 +101,7 @@ tests pin that an unlisted context takes no lock.
 | Media actions | `media_actions` | C | `source_media_actions` |
 | Canvas | `canvas` | C | `scene_size`, `scene_dimensions` |
 | Other | `private_settings` | M | `source_private_settings` |
-| Locks | `filter_mutex`, `async_mutex`, `audio_buf_mutex`, `audio_actions_mutex`, `audio_mutex`, `audio_cb_mutex`, `caption_cb_mutex`, `media_actions_mutex`, `transition_mutex`, `transition_tex_mutex` | C | `source_init_state`, `source_filter_backup` |
+| Locks | `filter_mutex`, `async_mutex`, `audio_buf_mutex`, `audio_actions_mutex`, `audio_mutex`, `audio_cb_mutex`, `caption_cb_mutex`, `media_actions_mutex`, `async_preload_mutex` (guards `async_preload_frame`, taken inside graphics, #8500), `transition_mutex`, `transition_tex_mutex` | C | `source_init_state`, `source_filter_backup` |
 
 #### `obs_scene`, `obs_scene_item` (#7704)
 

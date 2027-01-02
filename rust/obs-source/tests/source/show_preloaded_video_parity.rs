@@ -49,6 +49,8 @@ unsafe extern "C" {
 
     // The production adapters, for the mutants.
     fn obs_source_caption_callback_destroying(source: *const c_void) -> bool;
+    fn obs_source_preloaded_video_lock_preload(source: *mut c_void);
+    fn obs_source_preloaded_video_unlock_preload(source: *mut c_void);
     fn obs_source_preloaded_video_has_frame(source: *const c_void) -> bool;
     fn obs_source_preloaded_video_enter_graphics();
     fn obs_source_preloaded_video_set_texture_size(source: *mut c_void);
@@ -92,6 +94,7 @@ enum Ptr {
     Texrender,
     StaleFlag,
     ActiveFlag,
+    PreloadMutex,
     Unknown,
 }
 
@@ -122,7 +125,7 @@ fn run(case: Case, show: Show) -> Outcome {
             case.active,
         );
         assert!(!source.is_null());
-        let mut addresses = [core::ptr::null::<c_void>(); 7];
+        let mut addresses = [core::ptr::null::<c_void>(); 8];
         oracle_spv_addresses(source, addresses.as_mut_ptr());
         let name = |ptr: *const c_void| -> Ptr {
             if ptr.is_null() {
@@ -139,6 +142,7 @@ fn run(case: Case, show: Show) -> Outcome {
                 Ptr::Texrender,
                 Ptr::StaleFlag,
                 Ptr::ActiveFlag,
+                Ptr::PreloadMutex,
             ];
             addresses
                 .iter()
@@ -235,6 +239,8 @@ enum Mutant {
     UnlockedLastFrame,
     /// Marks the source active before the texture update.
     ActiveFirst,
+    /// Uploads without `async_preload_mutex` (#7869).
+    UnlockedUpload,
 }
 
 fn mutant_show(mutant: Mutant, source: *mut c_void) {
@@ -251,15 +257,25 @@ fn mutant_show(mutant: Mutant, source: *mut c_void) {
         {
             return;
         }
-        if !obs_source_preloaded_video_has_frame(source) {
+        obs_source_preloaded_video_lock_preload(source);
+        let has_frame = obs_source_preloaded_video_has_frame(source);
+        obs_source_preloaded_video_unlock_preload(source);
+        if !has_frame {
             return;
         }
         obs_source_preloaded_video_enter_graphics();
+        let locked = !matches!(mutant, Mutant::UnlockedUpload);
+        if locked {
+            obs_source_preloaded_video_lock_preload(source);
+        }
         if matches!(mutant, Mutant::ActiveFirst) {
             obs_source_preloaded_video_mark_active(source);
         }
         obs_source_preloaded_video_set_texture_size(source);
         obs_source_preloaded_video_update_textures(source);
+        if locked {
+            obs_source_preloaded_video_unlock_preload(source);
+        }
         obs_source_preloaded_video_mark_fresh(source);
         if !matches!(mutant, Mutant::ActiveFirst) {
             obs_source_preloaded_video_mark_active(source);
@@ -297,6 +313,7 @@ mutant_fn!(m_no_destroying, Mutant::NoDestroyingCheck);
 mutant_fn!(m_always_clock, Mutant::AlwaysReadClock);
 mutant_fn!(m_unlocked_last, Mutant::UnlockedLastFrame);
 mutant_fn!(m_active_first, Mutant::ActiveFirst);
+mutant_fn!(m_unlocked_upload, Mutant::UnlockedUpload);
 
 /// Serializes the runs: the oracle's event log, clock and log capture are
 /// process globals (each test also runs in its own isolated child, which
@@ -375,22 +392,25 @@ fn pins_the_characterized_sequence() {
     let kinds: Vec<c_int> = c.events.iter().map(|e| e.0).collect();
     // lock/unlock 1/2, enter/leave 3/4, size 5, update 6, flag 7, clock 8,
     // timing 9, data 10.
-    assert_eq!(kinds, [3, 5, 6, 7, 7, 4, 1, 2, 1, 8, 9, 10, 2]);
-    assert_eq!(c.events[1].1, [Ptr::Source, Ptr::Frame, Ptr::Null]);
-    assert_eq!(c.events[2].1, [Ptr::Source, Ptr::Frame, Ptr::Textures]);
-    assert_eq!(c.events[2].2[0], Ptr::Texrender as u64);
+    assert_eq!(kinds, [1, 2, 3, 1, 5, 6, 2, 7, 7, 4, 1, 2, 1, 8, 9, 10, 2]);
+    for lock in [0, 1, 3, 6] {
+        assert_eq!(c.events[lock].1[0], Ptr::PreloadMutex);
+    }
+    assert_eq!(c.events[4].1, [Ptr::Source, Ptr::Frame, Ptr::Null]);
+    assert_eq!(c.events[5].1, [Ptr::Source, Ptr::Frame, Ptr::Textures]);
+    assert_eq!(c.events[5].2[0], Ptr::Texrender as u64);
     assert_eq!(
-        c.events[3],
+        c.events[7],
         (7, [Ptr::StaleFlag, Ptr::Null, Ptr::Null], [0, 0])
     );
     assert_eq!(
-        c.events[4],
+        c.events[8],
         (7, [Ptr::ActiveFlag, Ptr::Null, Ptr::Null], [1, 0])
     );
-    assert_eq!(c.events[6].1[0], Ptr::AsyncMutex);
-    assert_eq!(c.events[8].1[0], Ptr::AudioMutex);
-    assert_eq!(c.events[10].2, [5_000_000, 9_000_000]);
-    assert_eq!(c.events[11].2, [9_000_000, 0]);
+    assert_eq!(c.events[10].1[0], Ptr::AsyncMutex);
+    assert_eq!(c.events[12].1[0], Ptr::AudioMutex);
+    assert_eq!(c.events[14].2, [5_000_000, 9_000_000]);
+    assert_eq!(c.events[15].2, [9_000_000, 0]);
     assert_eq!(c.state, Some((false, true, Ptr::Frame)));
     assert_eq!(c.log.0, 0);
 
@@ -436,7 +456,9 @@ fn pins_the_characterized_sequence() {
     ] {
         let (c, rust) = compare(case);
         assert_eq!(c, rust);
-        assert!(c.events.is_empty());
+        // Without a frame only the lock is taken, to look.
+        let kinds: Vec<c_int> = c.events.iter().map(|e| e.0).collect();
+        assert_eq!(kinds, if case.destroying { vec![] } else { vec![1, 2] });
         assert_eq!(c.state.map(|s| (s.0, s.1)), Some((true, false)));
     }
 }
@@ -461,6 +483,7 @@ fn rejects_mutants() {
         (m_always_clock as Show, monitor_only),
         (m_unlocked_last as Show, BASE),
         (m_active_first as Show, BASE),
+        (m_unlocked_upload as Show, BASE),
     ] {
         let _guard = LOCK
             .lock()

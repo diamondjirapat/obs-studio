@@ -1,0 +1,11 @@
+{
+  "reason": "a lock for the preload frame of an async source, in the fields file each of its three users has (#8500)",
+  "areas": {
+    "core": {
+      "accessor": {
+        "files": 0,
+        "lines": 26
+      }
+    }
+  }
+}

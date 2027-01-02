@@ -39,6 +39,8 @@ unsafe extern "C" {
     fn obs_source_preload_internal_destroy_preload(source: *mut c_void);
     fn obs_source_preload_internal_create_preload(source: *mut c_void, frame: *const c_void);
     fn obs_source_preload_internal_copy(source: *mut c_void, frame: *const c_void);
+    fn obs_source_preload_internal_lock_preload(source: *mut c_void);
+    fn obs_source_preload_internal_unlock_preload(source: *mut c_void);
     fn obs_source_preload_internal_lock_async(source: *mut c_void);
     fn obs_source_preload_internal_last_frame_ts_ptr(source: *mut c_void) -> *mut u64;
     fn obs_source_preload_internal_frame_timestamp(frame: *const c_void) -> u64;
@@ -123,6 +125,14 @@ impl Host for Libobs {
     fn mark_textures_fresh(&self, source: *mut c_void) {
         // SAFETY: a live, non-null source.
         unsafe { obs_source_set_frame_internal_mark_fresh(source) }
+    }
+    fn lock_preload(&self, source: *mut c_void) {
+        // SAFETY: a live, non-null source; the core pairs the two calls.
+        unsafe { obs_source_preload_internal_lock_preload(source) }
+    }
+    fn unlock_preload(&self, source: *mut c_void) {
+        // SAFETY: a live source whose async_preload_mutex this call locked.
+        unsafe { obs_source_preload_internal_unlock_preload(source) }
     }
     fn lock_async(&self, source: *mut c_void) {
         // SAFETY: a live, non-null source.

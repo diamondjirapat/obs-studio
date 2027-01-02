@@ -67,6 +67,8 @@ unsafe extern "C" {
     fn obs_source_preload_internal_destroy_preload(source: *mut c_void);
     fn obs_source_preload_internal_create_preload(source: *mut c_void, frame: *const c_void);
     fn obs_source_preload_internal_copy(source: *mut c_void, frame: *const c_void);
+    fn obs_source_preload_internal_lock_preload(source: *mut c_void);
+    fn obs_source_preload_internal_unlock_preload(source: *mut c_void);
     fn obs_source_preload_internal_lock_async(source: *mut c_void);
     fn obs_source_preload_internal_last_frame_ts_ptr(source: *mut c_void) -> *mut u64;
     fn obs_source_preload_internal_frame_timestamp(frame: *const c_void) -> u64;
@@ -119,6 +121,7 @@ enum Ptr {
     Null,
     Source,
     AsyncMutex,
+    PreloadMutex,
     AsyncTextures,
     TexturesStale,
     Texrender,
@@ -256,7 +259,7 @@ fn run(case: &Case, set: SetFrame) -> Outcome {
             case.texrender,
         );
         assert!(!source.is_null());
-        let mut addresses = [core::ptr::null::<c_void>(); 5];
+        let mut addresses = [core::ptr::null::<c_void>(); 6];
         oracle_svf_addresses(source, addresses.as_mut_ptr());
         let frames: Vec<*mut c_void> = case
             .calls
@@ -270,6 +273,7 @@ fn run(case: &Case, set: SetFrame) -> Outcome {
         let mut roles: Roles = vec![
             (source.cast_const(), Ptr::Source),
             (addresses[0], Ptr::AsyncMutex),
+            (addresses[5], Ptr::PreloadMutex),
             (addresses[2], Ptr::AsyncTextures),
             (addresses[3], Ptr::TexturesStale),
             (addresses[4], Ptr::Texrender),
@@ -348,6 +352,8 @@ enum Mutant {
     KeepsStale,
     /// Writes `last_frame_ts` after leaving the graphics context.
     TimestampOutsideGraphics,
+    /// Uploads after `async_preload_mutex` is let go (#7869).
+    UploadAfterUnlock,
 }
 
 fn mutant_set(mutant: Mutant, source: *mut c_void, frame: *const c_void) {
@@ -367,6 +373,7 @@ fn mutant_set(mutant: Mutant, source: *mut c_void, frame: *const c_void) {
             return;
         }
         obs_source_set_frame_internal_enter_graphics();
+        obs_source_preload_internal_lock_preload(source);
         let mut preload = obs_source_frame_copy_shape::default();
         let has = obs_source_preload_internal_preload_shape(source, &raw mut preload);
         let shape = obs_source_preload_internal_frame_shape(frame);
@@ -385,7 +392,13 @@ fn mutant_set(mutant: Mutant, source: *mut c_void, frame: *const c_void) {
             obs_source_preload_internal_copy(source, frame);
             obs_source_set_frame_internal_set_texture_size(source);
         }
-        obs_source_set_frame_internal_update_textures(source);
+        if matches!(mutant, Mutant::UploadAfterUnlock) {
+            obs_source_preload_internal_unlock_preload(source);
+            obs_source_set_frame_internal_update_textures(source);
+        } else {
+            obs_source_set_frame_internal_update_textures(source);
+            obs_source_preload_internal_unlock_preload(source);
+        }
         if !matches!(mutant, Mutant::KeepsStale) {
             obs_source_set_frame_internal_mark_fresh(source);
         }
@@ -413,6 +426,7 @@ mutant_fn!(m_ignores_width, Mutant::IgnoresWidth);
 mutant_fn!(m_size_before_copy, Mutant::SizeBeforeCopy);
 mutant_fn!(m_keeps_stale, Mutant::KeepsStale);
 mutant_fn!(m_timestamp_outside, Mutant::TimestampOutsideGraphics);
+mutant_fn!(m_upload_after_unlock, Mutant::UploadAfterUnlock);
 
 /// Serializes the runs: the oracle's event logs and log capture are process
 /// globals (each test also runs in its own isolated child, which owns the
@@ -538,6 +552,7 @@ fn pins_the_characterized_sequence() {
                 [Ptr::Source, preload, Ptr::AsyncTextures],
                 [1, 0, 0],
             ),
+            (UNLOCK, [Ptr::PreloadMutex, Ptr::Null, Ptr::Null], [0; 3]),
             (SET_BOOL, [Ptr::TexturesStale, Ptr::Null, Ptr::Null], [0; 3]),
             (LOCK, [Ptr::AsyncMutex, Ptr::Null, Ptr::Null], [0; 3]),
             (UNLOCK, [Ptr::AsyncMutex, Ptr::Null, Ptr::Null], [0; 3]),
@@ -548,6 +563,7 @@ fn pins_the_characterized_sequence() {
     let fresh = |frame: usize, created: usize, shape: Shape, ts: u64| {
         let mut events = vec![
             (ENTER, none, [0; 3]),
+            (LOCK, [Ptr::PreloadMutex, Ptr::Null, Ptr::Null], [0; 3]),
             (
                 DESTROY,
                 [
@@ -568,7 +584,10 @@ fn pins_the_characterized_sequence() {
     };
     assert_eq!(c.calls[1], (fresh(1, 0, BGRA_2X2, 100), silent.clone()));
     // Same shape: reused.
-    let mut reused = vec![(ENTER, none, [0; 3])];
+    let mut reused = vec![
+        (ENTER, none, [0; 3]),
+        (LOCK, [Ptr::PreloadMutex, Ptr::Null, Ptr::Null], [0; 3]),
+    ];
     reused.extend(tail(Ptr::Created(0), 2, 200));
     assert_eq!(c.calls[2], (reused, silent.clone()));
     // New format: destroyed and created again.
@@ -604,6 +623,7 @@ fn rejects_mutants() {
         (m_size_before_copy as SetFrame, &same),
         (m_keeps_stale as SetFrame, &same),
         (m_timestamp_outside as SetFrame, &same),
+        (m_upload_after_unlock as SetFrame, &same),
     ] {
         let _guard = RUN_LOCK
             .lock()

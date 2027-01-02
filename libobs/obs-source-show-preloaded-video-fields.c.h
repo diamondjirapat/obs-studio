@@ -10,6 +10,16 @@ bool obs_source_preloaded_video_has_frame(const obs_source_t *source)
 	return source->async_preload_frame != NULL;
 }
 
+void obs_source_preloaded_video_lock_preload(obs_source_t *source)
+{
+	pthread_mutex_lock(&source->async_preload_mutex);
+}
+
+void obs_source_preloaded_video_unlock_preload(obs_source_t *source)
+{
+	pthread_mutex_unlock(&source->async_preload_mutex);
+}
+
 void obs_source_preloaded_video_enter_graphics(void)
 {
 	obs_enter_graphics();

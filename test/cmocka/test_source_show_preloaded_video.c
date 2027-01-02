@@ -46,6 +46,7 @@ static int setup(void **state)
 	struct obs_source *source = &f->source;
 	/* As obs_source_init(). */
 	assert_int_equal(pthread_mutex_init_recursive(&source->async_mutex), 0);
+	assert_int_equal(pthread_mutex_init(&source->async_preload_mutex, NULL), 0);
 	assert_int_equal(pthread_mutex_init_recursive(&source->audio_buf_mutex), 0);
 
 	/* NV12 without GPU conversion: the texture size already matches, so
@@ -81,6 +82,7 @@ static int teardown(void **state)
 	struct fixture *f = *state;
 	deque_free(&f->source.audio_input_buf[0]);
 	assert_int_equal(pthread_mutex_destroy(&f->source.async_mutex), 0);
+	assert_int_equal(pthread_mutex_destroy(&f->source.async_preload_mutex), 0);
 	assert_int_equal(pthread_mutex_destroy(&f->source.audio_buf_mutex), 0);
 	bfree(f);
 	return 0;

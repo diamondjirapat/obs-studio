@@ -208,7 +208,7 @@ struct svf_world {
 	char texrender;
 };
 
-/* A source as obs_source_init() leaves its async_mutex, with the given
+/* A source as obs_source_init() leaves its two async mutexes, with the given
  * state; with `preload`, a preload frame of the given shape; with
  * `texrender`, the world's stand-in as async_texrender. */
 struct obs_source *oracle_svf_source_new(bool preload, int format, uint32_t width, uint32_t height,
@@ -219,6 +219,11 @@ struct obs_source *oracle_svf_source_new(bool preload, int format, uint32_t widt
 	struct svf_world *world = bzalloc(sizeof(*world));
 	struct obs_source *source = &world->source;
 	if (pthread_mutex_init_recursive(&source->async_mutex) != 0) {
+		bfree(world);
+		return NULL;
+	}
+	if (pthread_mutex_init(&source->async_preload_mutex, NULL) != 0) {
+		pthread_mutex_destroy(&source->async_mutex);
 		bfree(world);
 		return NULL;
 	}
@@ -239,12 +244,14 @@ void oracle_svf_source_free(struct obs_source *source);
 void oracle_svf_source_free(struct obs_source *source)
 {
 	pthread_mutex_destroy(&source->async_mutex);
+	pthread_mutex_destroy(&source->async_preload_mutex);
 	bfree(source->async_preload_frame);
 	bfree(source);
 }
 
 /* The addresses the recorders see, for the roles: async_mutex, the preload
- * frame, async_textures, async_textures_stale and the texrender stand-in. */
+ * frame, async_textures, async_textures_stale, the texrender stand-in and
+ * async_preload_mutex. */
 void oracle_svf_addresses(const struct obs_source *source, const void **out);
 void oracle_svf_addresses(const struct obs_source *source, const void **out)
 {
@@ -254,6 +261,7 @@ void oracle_svf_addresses(const struct obs_source *source, const void **out)
 	out[2] = (const void *)source->async_textures;
 	out[3] = (const void *)(uintptr_t)&source->async_textures_stale;
 	out[4] = &world->texrender;
+	out[5] = &source->async_preload_mutex;
 }
 
 /* The state the call may change: the preload frame, its shape,

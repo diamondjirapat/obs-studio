@@ -76,10 +76,11 @@ static void sin_put_size(size_t value)
 static int sin_mutex_index(const pthread_mutex_t *mutex)
 {
 	struct obs_source *s = &sin_current->source;
-	const pthread_mutex_t *mutexes[] = {&s->filter_mutex,     &s->async_mutex,         &s->audio_mutex,
-					    &s->audio_buf_mutex,  &s->audio_actions_mutex, &s->audio_cb_mutex,
-					    &s->caption_cb_mutex, &s->media_actions_mutex, &s->settings_mutex};
-	for (int i = 0; i < 9; i++) {
+	const pthread_mutex_t *mutexes[] = {&s->filter_mutex,       &s->async_mutex,         &s->audio_mutex,
+					    &s->audio_buf_mutex,    &s->audio_actions_mutex, &s->audio_cb_mutex,
+					    &s->caption_cb_mutex,   &s->media_actions_mutex, &s->settings_mutex,
+					    &s->async_preload_mutex};
+	for (int i = 0; i < 10; i++) {
 		if (mutex == mutexes[i])
 			return i;
 	}
@@ -89,7 +90,7 @@ static int sin_mutex_index(const pthread_mutex_t *mutex)
 static void sin_put_mutex(const pthread_mutex_t *mutex)
 {
 	static const char *const names[] = {"filter",   "async",      "audio",         "audio_buf", "audio_actions",
-					    "audio_cb", "caption_cb", "media_actions", "settings"};
+					    "audio_cb", "caption_cb", "media_actions", "settings",  "async_preload"};
 	int index = sin_mutex_index(mutex);
 	sin_put(index < 0 ? "?" : names[index]);
 }

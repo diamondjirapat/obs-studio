@@ -9,12 +9,12 @@
 //!
 //! - `user_volume` and `volume` 1.0, `sync_offset` 0, `balance` 0.5 and
 //!   `audio_active` true;
-//! - eight mutexes set to their init value (every one but
-//!   `audio_actions_mutex`), then all nine initialized: `filter_mutex`
+//! - nine mutexes set to their init value (every one but
+//!   `audio_actions_mutex`), then all ten initialized: `filter_mutex`
 //!   recursive, `audio_buf_mutex`, `audio_actions_mutex`, `audio_cb_mutex`,
 //!   `audio_mutex`, `async_mutex` recursive, `caption_cb_mutex`,
-//!   `media_actions_mutex` and `settings_mutex`; the first that fails ends the init with false
-//!   and nothing after it run;
+//!   `media_actions_mutex`, `settings_mutex` and `async_preload_mutex`; the
+//!   first that fails ends the init with false and nothing after it run;
 //! - an audio source (`OBS_SOURCE_AUDIO`) or, when it is not one, a
 //!   composite source (`OBS_SOURCE_COMPOSITE`), the flags read again for the
 //!   second test as the C reads them: one zeroed allocation of
@@ -95,6 +95,8 @@ pub enum Mutex {
     MediaActions = 7,
     /// `settings_mutex`.
     Settings = 8,
+    /// `async_preload_mutex`.
+    AsyncPreload = 9,
 }
 
 impl Mutex {
@@ -110,6 +112,7 @@ impl Mutex {
             Self::CaptionCb => 6,
             Self::MediaActions => 7,
             Self::Settings => 8,
+            Self::AsyncPreload => 9,
         }
     }
 }
@@ -162,7 +165,7 @@ pub trait SourceInit {
 
 /// The mutexes set to their init value first, in the C's order (not
 /// `audio_actions_mutex`).
-const INIT_VALUES: [Mutex; 8] = [
+const INIT_VALUES: [Mutex; 9] = [
     Mutex::Filter,
     Mutex::Async,
     Mutex::Audio,
@@ -171,10 +174,11 @@ const INIT_VALUES: [Mutex; 8] = [
     Mutex::CaptionCb,
     Mutex::MediaActions,
     Mutex::Settings,
+    Mutex::AsyncPreload,
 ];
 
 /// The inits in the C's order, true for a recursive one.
-const INITS: [(Mutex, bool); 9] = [
+const INITS: [(Mutex, bool); 10] = [
     (Mutex::Filter, true),
     (Mutex::AudioBuf, false),
     (Mutex::AudioActions, false),
@@ -184,6 +188,7 @@ const INITS: [(Mutex, bool); 9] = [
     (Mutex::CaptionCb, false),
     (Mutex::MediaActions, false),
     (Mutex::Settings, false),
+    (Mutex::AsyncPreload, false),
 ];
 
 /// `allocate_audio_output_buffer()`.

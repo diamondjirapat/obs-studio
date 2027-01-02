@@ -174,7 +174,7 @@ struct spv_world {
 	char texrender;
 };
 
-/* A source as obs_source_init() leaves its two mutexes, with the given
+/* A source as obs_source_init() leaves its three mutexes, with the given
  * state; the preload frame and texture handles are the world's own. */
 struct obs_source *oracle_spv_source_new(bool destroying, bool preload, int monitoring_type, uint64_t last_frame_ts,
 					 bool stale, bool active);
@@ -187,8 +187,14 @@ struct obs_source *oracle_spv_source_new(bool destroying, bool preload, int moni
 		bfree(world);
 		return NULL;
 	}
+	if (pthread_mutex_init(&source->async_preload_mutex, NULL) != 0) {
+		pthread_mutex_destroy(&source->async_mutex);
+		bfree(world);
+		return NULL;
+	}
 	if (pthread_mutex_init_recursive(&source->audio_buf_mutex) != 0) {
 		pthread_mutex_destroy(&source->async_mutex);
+		pthread_mutex_destroy(&source->async_preload_mutex);
 		bfree(world);
 		return NULL;
 	}
@@ -208,12 +214,14 @@ void oracle_spv_source_free(struct obs_source *source);
 void oracle_spv_source_free(struct obs_source *source)
 {
 	pthread_mutex_destroy(&source->async_mutex);
+	pthread_mutex_destroy(&source->async_preload_mutex);
 	pthread_mutex_destroy(&source->audio_buf_mutex);
 	bfree(source);
 }
 
-/* The addresses the recorders may report, by role: the two mutexes, the
- * world's frame, the texture array, the texrender and the two flags. */
+/* The addresses the recorders may report, by role: async_mutex,
+ * audio_buf_mutex, the world's frame, the texture array, the texrender, the
+ * two flags and async_preload_mutex. */
 void oracle_spv_addresses(const struct obs_source *source, const void **out);
 void oracle_spv_addresses(const struct obs_source *source, const void **out)
 {
@@ -225,6 +233,7 @@ void oracle_spv_addresses(const struct obs_source *source, const void **out)
 	out[4] = &world->texrender;
 	out[5] = (const void *)(uintptr_t)&source->async_textures_stale;
 	out[6] = (const void *)(uintptr_t)&source->async_active;
+	out[7] = &source->async_preload_mutex;
 }
 
 /* The state the call may change: the two flags and the preload frame. */

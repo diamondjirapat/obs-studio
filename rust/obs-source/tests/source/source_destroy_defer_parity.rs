@@ -114,6 +114,7 @@ unsafe extern "C" {
     fn obs_source_destroy_defer_destroy_async_mutex(source: *mut c_void);
     fn obs_source_destroy_defer_destroy_media_actions_mutex(source: *mut c_void);
     fn obs_source_destroy_defer_destroy_settings_mutex(source: *mut c_void);
+    fn obs_source_destroy_defer_destroy_async_preload_mutex(source: *mut c_void);
     fn obs_source_destroy_defer_release_private_settings(source: *mut c_void);
     fn obs_source_destroy_defer_context_data_free(source: *mut c_void);
     fn obs_source_destroy_defer_owns_info_id(source: *const c_void) -> bool;
@@ -221,7 +222,7 @@ const HOTKEYS: &str = "M(monitor);K(11);K(12);KP(13);KP(14);";
 const LISTS: &str = "F(audio_actions);F(audio_cb_list);F(caption_cb_list);F(async_cache);\
     F(async_frames);F(filters);WF(source);F(media_actions);X(filter_mutex);X(audio_actions_mutex);\
     X(audio_buf_mutex);X(audio_cb_mutex);X(audio_mutex);X(caption_cb_mutex);X(async_mutex);\
-    X(media_actions_mutex);X(settings_mutex);DR(settings);CF(source);";
+    X(media_actions_mutex);X(settings_mutex);X(async_preload_mutex);DR(settings);CF(source);";
 
 /// The graphics part with no texrenders and every plane texture set.
 fn graphics() -> String {
@@ -604,6 +605,9 @@ impl SourceDestroyDefer for Host {
     fn destroy_settings_mutex(&mut self) {
         unsafe { obs_source_destroy_defer_destroy_settings_mutex(self.source) }
     }
+    fn destroy_async_preload_mutex(&mut self) {
+        unsafe { obs_source_destroy_defer_destroy_async_preload_mutex(self.source) }
+    }
     fn release_private_settings(&mut self) {
         unsafe { obs_source_destroy_defer_release_private_settings(self.source) }
     }
@@ -736,6 +740,7 @@ fn mutant_destroy(host: &mut Host, mutant: Mutant) {
     host.destroy_async_mutex();
     host.destroy_media_actions_mutex();
     host.destroy_settings_mutex();
+    host.destroy_async_preload_mutex();
     host.release_private_settings();
     if mutant == Mutant::SourceFirst {
         host.free_source();

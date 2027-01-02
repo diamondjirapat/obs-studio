@@ -1885,6 +1885,10 @@ struct obs_source {
 	volatile bool async_compensation;
 	bool last_async_compensation;
 	struct obs_source_frame *async_preload_frame;
+	/* Guards async_preload_frame, the pointer and the picture (#7869). Taken
+	 * inside graphics, never the other way around, and held for the copy and
+	 * the upload, which async_mutex must not be: the tick waits for that one. */
+	pthread_mutex_t async_preload_mutex;
 	DARRAY(struct async_frame) async_cache;
 	DARRAY(struct obs_source_frame *) async_frames;
 	/* The frame queue counters the source profiler reads (#5992), atomic:
@@ -2481,6 +2485,8 @@ static inline bool destroying(const struct obs_source *source)
 /* Adapters for the Rust obs_source_show_preloaded_video()
  * (obs-source-show-preloaded-video-fields.c.h). Non-NULL only. */
 extern bool obs_source_preloaded_video_has_frame(const obs_source_t *source);
+extern void obs_source_preloaded_video_lock_preload(obs_source_t *source);
+extern void obs_source_preloaded_video_unlock_preload(obs_source_t *source);
 extern void obs_source_preloaded_video_enter_graphics(void);
 extern void obs_source_preloaded_video_set_texture_size(obs_source_t *source);
 extern void obs_source_preloaded_video_update_textures(obs_source_t *source);

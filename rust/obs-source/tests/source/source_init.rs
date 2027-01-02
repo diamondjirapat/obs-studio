@@ -149,7 +149,7 @@ impl SourceInit for Model {
     }
 }
 
-/// The defaults, the init values and the eight inits, in the C's order.
+/// The defaults, the init values and the ten inits, in the C's order.
 fn head() -> Vec<Event> {
     let mut events = vec![
         Event::UserVolume(1.0),
@@ -168,6 +168,7 @@ fn head() -> Vec<Event> {
             Mutex::CaptionCb,
             Mutex::MediaActions,
             Mutex::Settings,
+            Mutex::AsyncPreload,
         ]
         .map(Event::InitValue),
     );
@@ -175,7 +176,7 @@ fn head() -> Vec<Event> {
     events
 }
 
-fn inits() -> [Event; 9] {
+fn inits() -> [Event; 10] {
     [
         Event::InitRecursive(Mutex::Filter),
         Event::Init(Mutex::AudioBuf),
@@ -186,6 +187,7 @@ fn inits() -> [Event; 9] {
         Event::Init(Mutex::CaptionCb),
         Event::Init(Mutex::MediaActions),
         Event::Init(Mutex::Settings),
+        Event::Init(Mutex::AsyncPreload),
     ]
 }
 
@@ -347,11 +349,11 @@ fn only_a_transition_runs_the_transition_init() {
 
 #[test]
 fn a_failed_mutex_init_ends_it_there() {
-    for fail in 0..9 {
+    for fail in 0..10 {
         let mut model = Model::new(OBS_SOURCE_AUDIO, true, OBS_SOURCE_TYPE_TRANSITION);
         model.fail_mutex = Some(fail);
         assert!(!run(&mut model), "mutex {fail}");
-        let want: Vec<Event> = head().into_iter().take(5 + 8 + fail + 1).collect();
+        let want: Vec<Event> = head().into_iter().take(5 + 9 + fail + 1).collect();
         assert_eq!(model.events, want, "mutex {fail}");
     }
 }

@@ -38,6 +38,11 @@ pub trait Host {
     fn null_source(&self, func: &'static CStr);
     /// `destroying(source)`.
     fn destroying(&self, source: Self::Source) -> bool;
+    /// `pthread_mutex_lock(&source->async_preload_mutex)`, which guards the
+    /// preload frame. Inside graphics, never around it.
+    fn lock_preload(&self, source: Self::Source);
+    /// `pthread_mutex_unlock(&source->async_preload_mutex)`.
+    fn unlock_preload(&self, source: Self::Source);
     /// `source->async_preload_frame`'s shape (`frame_copy_shape()`), or
     /// `None` when it is NULL.
     fn preload_shape(&self, source: Self::Source) -> Option<Shape>;
@@ -75,6 +80,7 @@ pub fn preload_video_internal<H: Host>(
         return;
     };
 
+    host.lock_preload(source);
     let preload = host.preload_shape(source);
     if preload_changed(preload, host.frame_shape(frame)) {
         host.destroy_preload(source);
@@ -82,6 +88,7 @@ pub fn preload_video_internal<H: Host>(
     }
 
     host.copy_to_preload(source, frame);
+    host.unlock_preload(source);
 
     host.lock_async(source);
     host.set_last_frame_ts(source, frame);

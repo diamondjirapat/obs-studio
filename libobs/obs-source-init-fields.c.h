@@ -14,6 +14,7 @@ enum obs_source_init_mutex {
 	OBS_SOURCE_INIT_CAPTION_CB_MUTEX = 6,
 	OBS_SOURCE_INIT_MEDIA_ACTIONS_MUTEX = 7,
 	OBS_SOURCE_INIT_SETTINGS_MUTEX = 8,
+	OBS_SOURCE_INIT_ASYNC_PRELOAD_MUTEX = 9,
 };
 
 static pthread_mutex_t *obs_source_init_mutex(obs_source_t *source, int mutex)
@@ -37,6 +38,8 @@ static pthread_mutex_t *obs_source_init_mutex(obs_source_t *source, int mutex)
 		return &source->media_actions_mutex;
 	case OBS_SOURCE_INIT_SETTINGS_MUTEX:
 		return &source->settings_mutex;
+	case OBS_SOURCE_INIT_ASYNC_PRELOAD_MUTEX:
+		return &source->async_preload_mutex;
 	}
 	return NULL;
 }
