@@ -16,7 +16,8 @@ Lanes:
   lint         clang-format 22.1.3 and gersemi 0.25.0 over the C/C++ and
                CMake trees, plus rustfmt. Formatters are pinned through uvx, so no
                brew/zsh install is needed. Also ci/platform_ifdef_ratchet.py (#847),
-               ci/live_c_ratchet.py (#7684), ci/retired_c_tests.py (#7813) and
+               ci/live_c_ratchet.py (#7684), ci/retired_c_tests.py (#7813),
+               ci/features_ledger.py (#7825) and
                ci/perf_guard_lint.py (#1303), and the C++ lint report
                ci/cpp_lint.py with OBS_CPP_LINT_BUILD (#5453, report only). Plus a check that every
                workspace feature is built on and off by some clippy run.
@@ -704,6 +705,11 @@ def retired_c_tests() -> None:
     run([sys.executable, "ci/retired_c_tests.py"])
 
 
+def features_ledger() -> None:
+    """A new features-ledger entry is a file of its own (#7825); see ci/features_ledger.py."""
+    run([sys.executable, "ci/features_ledger.py"])
+
+
 def perf_guard_lint() -> None:
     """Measured perf fixes keep their code shapes (#1303); see ci/perf-guards.toml."""
     run([sys.executable, "ci/perf_guard_lint.py"])
@@ -1376,6 +1382,7 @@ def lane_lint(fix: bool, *, self_tests: bool = True) -> None:
         platform_ifdef_ratchet()
         live_c_ratchet()
         retired_c_tests()
+        features_ledger()
         perf_guard_lint()
         knowledge_lint(fix)
         cpp_lint()
@@ -1392,6 +1399,7 @@ def lane_lint(fix: bool, *, self_tests: bool = True) -> None:
             ("platform-ifdef-ratchet", platform_ifdef_ratchet),
             ("live-c-ratchet", live_c_ratchet),
             ("retired-c-tests", retired_c_tests),
+            ("features-ledger", features_ledger),
             ("perf-guard-lint", perf_guard_lint),
             ("knowledge-lint", lambda: knowledge_lint(False)),
             ("cpp-lint", cpp_lint),
