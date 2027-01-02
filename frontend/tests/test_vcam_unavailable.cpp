@@ -11,6 +11,7 @@
 #include <QTranslator>
 
 #include <cstdio>
+#include <initializer_list>
 
 class EnglishLocale final : public QTranslator {
 	QSettings strings{FRONTEND_LOCALE, QSettings::IniFormat};
@@ -77,19 +78,19 @@ static void hidden_without_a_hint()
 	check(window.config->isHidden(), "an empty hint keeps the settings button hidden");
 }
 
-static void a_missing_camera_is_explained()
+static void a_missing_camera_is_explained(const char *key, std::initializer_list<const char *> parts)
 {
 	Window window;
-	emit window.main.VirtualCamUnavailable({"Basic.VCam.Unavailable.Linux", "https://example.com/camera"});
+	emit window.main.VirtualCamUnavailable({key, "https://example.com/camera"});
 	check(!window.button->isHidden(), "the button is visible when the camera is missing");
 	check(window.config->isHidden(), "there is nothing to configure");
 
 	for (int i = 0; i < 2; i++) {
 		const QString text = window.click();
-		for (const char *part : {"v4l2loopback-dkms", "linux-headers-amd64", "akmod-v4l2loopback", "pacman",
-					 "Secure Boot", "Flatpak", "restart OBS", "https://example.com/camera"}) {
+		for (const char *part : parts) {
 			check(text.contains(part), part);
 		}
+		check(text.contains("https://example.com/camera"), "the dialog links the instructions");
 		check(!text.contains("%1"), "the link is filled in");
 	}
 	check(window.starts == 0, "a click does not start the camera");
@@ -112,7 +113,12 @@ int main(int argc, char **argv)
 	app.installTranslator(&locale);
 
 	hidden_without_a_hint();
-	a_missing_camera_is_explained();
+	a_missing_camera_is_explained("Basic.VCam.Unavailable.Linux",
+				      {"v4l2loopback-dkms", "linux-headers-amd64", "akmod-v4l2loopback", "pacman",
+				       "Secure Boot", "Flatpak", "restart OBS"});
+	a_missing_camera_is_explained("Basic.VCam.Unavailable.Windows",
+				      {"Close OBS", "win-dshow", "virtualcam-install.bat", "Run as administrator",
+				       "Start OBS"});
 	a_working_camera_starts();
 
 	if (failures) {

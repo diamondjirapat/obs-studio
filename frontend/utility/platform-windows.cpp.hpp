@@ -597,6 +597,13 @@ const char *GetPlatformOutputAudioSource()
 
 VCamUnavailableHint GetPlatformVCamUnavailableHint()
 {
+	/* win-dshow registers the output only when the camera is registered in
+	 * Windows. The installer does that, the portable ZIP does not. Without
+	 * the plug-in the registration is not the cause. */
+	if (obs_get_module("win-dshow")) {
+		return {"Basic.VCam.Unavailable.Windows",
+			"https://github.com/obs-rust/obs-studio/blob/master/docs/install.md#windows-virtual-camera"};
+	}
 	return {};
 }
 

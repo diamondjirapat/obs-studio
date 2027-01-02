@@ -55,7 +55,7 @@ Environment overrides (work with bare `irm ... | iex`): `OBS_RUST_CHANNEL=beta`,
 
 The `.msi` installer registers the Virtual Camera. If a different OBS Studio installation already registered its camera, the installer does not change it.
 
-The portable `.zip` does not register the camera, and OBS then shows no **Start Virtual Camera** button. To register it:
+The portable `.zip` does not register the camera. **Start Virtual Camera** then shows how to register it instead of starting the camera:
 
 1. Close OBS.
 2. In the OBS folder, open `core\win-dshow\data`.

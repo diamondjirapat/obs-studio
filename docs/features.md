@@ -54,6 +54,11 @@ not get a line.
   (for example with Secure Boot), or no device can be used. Before, it showed a
   text about NVENC and AMD encoders. *Linux*, pending merge. Issue
   [#8480](https://github.com/obs-rust/obs-studio/issues/8480).
+- **Missing Virtual Camera is explained on Windows too.** If the camera is not
+  registered, as with the portable ZIP, **Start Virtual Camera** stays visible
+  and a click says how to register it. Before, the button was silently absent.
+  *Windows*, pending merge. Issue
+  [#8460](https://github.com/obs-rust/obs-studio/issues/8460).
 - **Missing Virtual Camera is explained.** Without the `v4l2loopback` kernel
   module, **Start Virtual Camera** stays visible and a click says what is
   missing and how to install it on your distribution. Before, the button was

@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --script
-"""Each host says why it has no Virtual Camera, or keeps the button hidden (#8466)."""
+"""Each host says why it has no Virtual Camera, or keeps the button hidden (#8466, #8460)."""
 
 from pathlib import Path
 import re
@@ -21,8 +21,9 @@ def host_function(host: str) -> str:
     return text[start : text.index("\n}\n", start) + 3]
 
 
-def hint(host: str, flags: list[str], *, plugin: bool) -> tuple[str, str]:
-    """The text key and the link that the host gives, both empty for no hint."""
+def hint(host: str, flags: list[str], *, plugin: str) -> tuple[str, str]:
+    """The text key and the link that the host gives with only this plug-in
+    loaded ("" for none). Both are empty for no hint."""
     compiler = shutil.which("c++")
     if not compiler:
         raise unittest.SkipTest("C++ compiler unavailable")
@@ -34,7 +35,7 @@ struct obs_module_t;
 obs_module_t *obs_get_module(const char *name)
 {{
     static char module;
-    return {str(plugin).lower()} && !std::strcmp(name, "linux-v4l2")
+    return !std::strcmp(name, "{plugin}")
         ? reinterpret_cast<obs_module_t *>(&module) : nullptr;
 }}
 {host_function(host)}
@@ -61,10 +62,9 @@ class VCamUnavailableHintTest(unittest.TestCase):
             with self.subTest(host=host):
                 host_function(host)
 
-    def test_linux_names_the_kernel_module(self) -> None:
-        text, url = hint("x11.cpp", ["-D__linux__"], plugin=True)
+    def check_hint(self, text: str, url: str, part: str) -> None:
         locale = (ROOT / "frontend/data/locale/en-US.ini").read_text(encoding="utf-8")
-        self.assertRegex(locale, rf'(?m)^{re.escape(text)}=".*v4l2loopback.*"$')
+        self.assertRegex(locale, rf'(?m)^{re.escape(text)}=".*{re.escape(part)}.*"$')
         # The link opens a section that exists in the install guide.
         page, anchor = url.split("#")
         self.assertEqual(page, "https://github.com/obs-rust/obs-studio/blob/master/docs/install.md")
@@ -72,9 +72,20 @@ class VCamUnavailableHintTest(unittest.TestCase):
         anchors = [re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-") for heading in headings]
         self.assertIn(anchor, anchors)
 
+    def test_linux_names_the_kernel_module(self) -> None:
+        text, url = hint("x11.cpp", ["-D__linux__"], plugin="linux-v4l2")
+        self.check_hint(text, url, "v4l2loopback")
+
+    def test_windows_names_the_script_that_registers_the_camera(self) -> None:
+        text, url = hint("windows.cpp", [], plugin="win-dshow")
+        self.check_hint(text, url, "virtualcam-install.bat")
+        script = ROOT / "plugins/win-dshow/virtualcam-module/virtualcam-install.bat.in"
+        self.assertTrue(script.is_file(), f"{script} is gone: the hint names it")
+
     def test_no_hint_when_the_module_is_not_the_cause(self) -> None:
-        self.assertEqual(hint("x11.cpp", ["-D__linux__"], plugin=False), ("", ""))
-        self.assertEqual(hint("x11.cpp", ["-U__linux__"], plugin=True), ("", ""))
+        self.assertEqual(hint("x11.cpp", ["-D__linux__"], plugin=""), ("", ""))
+        self.assertEqual(hint("x11.cpp", ["-U__linux__"], plugin="linux-v4l2"), ("", ""))
+        self.assertEqual(hint("windows.cpp", [], plugin=""), ("", ""))
 
     def test_the_main_window_asks_the_host(self) -> None:
         startup = (ROOT / "frontend/widgets/OBSBasic.cpp.hpp").read_text(encoding="utf-8")
