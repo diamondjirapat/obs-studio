@@ -52,8 +52,12 @@ Repository secrets on `obs-rust/obs-studio`, read only by
 
 - They are org secrets, read by `macos_sign` (environment `bouf`, as `build`
   was) through `.github/actions/setup-macos-codesigning`.
-  `MACOS_SIGNING_PROVISIONING_PROFILE` is not set, and `ci/macos_sign.py`
-  refuses to sign if it is, because a Linux-built app embeds no profile.
+- **Virtual camera profiles (#7997).** `MACOS_SIGNING_PROVISIONING_PROFILE`
+  (the app) and `MACOS_SIGNING_EXTENSION_PROVISIONING_PROFILE` (the camera
+  extension) are base64 Developer ID provisioning profiles, read by the
+  `macos_sign` signing step. Neither is set yet, so the app ships without the
+  extension. Once the app's profile is set, `ci/macos_sign.py` embeds the
+  extension and the profile and signs with the install entitlement, or fails.
 - Set them with `gh secret set` reading from stdin or a prompt. Never paste
   a value into an issue, PR, chat or log.
 - The private key and `.p12` are kept offline by the account holder. The

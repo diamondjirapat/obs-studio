@@ -54,6 +54,7 @@ scripts = [
   "ci/cache_ledger.py",
   "ci/fetch_libs_asset.py",
   "ci/host_apt_mirrors.py",
+  "ci/macos_app_bundle.py camera",
   "ci/macos_dmg_startup.py",
   "ci/macos_startup_diagnostics.py",
   "ci/macos_test_artifact.py run",

@@ -233,6 +233,33 @@ class ReleaseSignTest(unittest.TestCase):
                 gate = re.split(r"\n        (?:run|with|env):", block)[0]
                 self.assertIn("matrix.target == 'x86_64'", gate, block[:60])
 
+    def test_camera_extension_reaches_the_signing_job(self):
+        jobs_ = release_jobs()
+        upload = jobs_["build"].split("name: obs-studio-rust-macos-arm64-app", 1)[1].split("\n      - ", 1)[0]
+        for suffix in ("", ".sha256"):
+            self.assertIn(f"/macos-app/OBS-Studio-Rust-arm64.systemextension.tar.gz{suffix}\n", upload)
+        step = jobs_["macos_sign"].split("- name: Sign every code item", 1)[1].split("\n      - ", 1)[0]
+        for name in ("MACOS_SIGNING_PROVISIONING_PROFILE", "MACOS_SIGNING_EXTENSION_PROVISIONING_PROFILE"):
+            self.assertIn(f"{name}: ${{{{ secrets.{name} }}}}", step)
+
+    def test_the_xcode_built_dmg_is_checked_for_half_a_camera(self):
+        """Xcode signs the x86_64 app, so ci/macos_sign.py never sees it (#7997)."""
+        step = release_jobs()["build"].split('app="$mnt/OBS-Studio-Rust.app"', 1)[1].split("\n      - ", 1)[0]
+        self.assertIn('uv run --no-project ci/macos_app_bundle.py camera "$app"', step)
+
+    def test_extension_profile_is_read_only_by_the_signing_step(self):
+        name = "secrets.MACOS_SIGNING_EXTENSION_PROVISIONING_PROFILE"
+        uses = {path.name: path.read_text().count(name) for path in (ROOT / ".github/workflows").glob("*.y*ml")}
+        self.assertEqual({key: count for key, count in uses.items() if count}, {"release-rust.yaml": 1})
+
+    def test_unsigned_camera_extension_is_never_published(self):
+        """The release job downloads every obs-studio-rust-* artifact, the signing job's input included."""
+        publish = release_jobs()["release"]
+        command = "rm -f dist/OBS-Studio-Rust-*.systemextension.tar.gz dist/OBS-Studio-Rust-*.systemextension.tar.gz.sha256"
+        self.assertIn(command, publish)
+        self.assertLess(publish.index(command), publish.index("ci/release_decision.py assets"))
+        self.assertLess(publish.index(command), publish.index("files=(OBS-Studio-Rust-*)"))
+
     def test_forks_get_an_ad_hoc_tarball_instead(self):
         build = release_jobs()["build"]
         self.assertIn("needs.check.outputs.macos_sign != 'true'", build)

@@ -587,6 +587,7 @@ jobs:
             trap 'hdiutil detach "$mnt" -force >/dev/null 2>&1 || true' EXIT
             app="$mnt/OBS-Studio-Rust.app"
             uv run --no-project ci/app_identity_check.py bundle "$app"
+            uv run --no-project ci/macos_app_bundle.py camera "$app"
             for key in CFBundleShortVersionString CFBundleVersion; do
               got=$(/usr/libexec/PlistBuddy -c "Print :$key" "$app/Contents/Info.plist")
               echo "$key=$got"
@@ -650,6 +651,8 @@ jobs:
           path: |
             ${{ runner.temp }}/macos-app/OBS-Studio-Rust-arm64.app.tar.gz
             ${{ runner.temp }}/macos-app/OBS-Studio-Rust-arm64.app.tar.gz.sha256
+            ${{ runner.temp }}/macos-app/OBS-Studio-Rust-arm64.systemextension.tar.gz
+            ${{ runner.temp }}/macos-app/OBS-Studio-Rust-arm64.systemextension.tar.gz.sha256
             ${{ runner.temp }}/macos-app/sign-manifest.json
           retention-days: 1
           compression-level: 0
@@ -888,8 +891,9 @@ jobs:
       - name: Sign every code item, inside-out ✍️
         env:
           CODESIGN_IDENT: ${{ steps.codesign.outputs.codesignIdent }}
-          # A Linux-built app embeds no provisioning profile; the step refuses one that is configured.
+          # With the app's profile the app ships the virtual camera extension; without it the app is signed as built (#7997).
           MACOS_SIGNING_PROVISIONING_PROFILE: ${{ secrets.MACOS_SIGNING_PROVISIONING_PROFILE }}
+          MACOS_SIGNING_EXTENSION_PROVISIONING_PROFILE: ${{ secrets.MACOS_SIGNING_EXTENSION_PROVISIONING_PROFILE }}
         run: uv run --no-project ci/macos_sign.py sign --work "$RUNNER_TEMP/macos-sign"
       - name: Build and sign the DMG 💿
         env:
@@ -1064,6 +1068,8 @@ jobs:
           cp appimage/OBS-Studio-Rust-*-linux-x86_64.AppImage* dist/
           # The bundle the gate's Flatpak Saved Profile job installed and ran.
           cp flatpak/obs-studio-rust-x86_64.flatpak "dist/OBS-Studio-Rust-$VERSION-linux-x86_64.flatpak"
+          # The unsigned camera extension is input for macos_sign, not a download (#7997).
+          rm -f dist/OBS-Studio-Rust-*.systemextension.tar.gz dist/OBS-Studio-Rust-*.systemextension.tar.gz.sha256
           uv run --no-project ci/release_decision.py assets --version "$VERSION" dist
           cd dist
           files=(OBS-Studio-Rust-*)
