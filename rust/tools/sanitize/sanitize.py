@@ -56,6 +56,22 @@ TEST_TIMEOUT = 600
 # and tsan passes run both to the end.
 VALGRIND_ENDLESS_TESTS = frozenset({"test_audio_clock_drift", "test_slideshow_mem_cap"})
 VALGRIND_ENDLESS_TIMEOUT = 120
+# valgrind runs one thread at a time and does not share the turns fairly: a
+# thread that reads in a loop until another one is done keeps the turn, and
+# these used their full 10 minutes on every night (#8488). With fair turns each
+# is done in 36 to 240 s. Not for every test: two threads then meet more often
+# at a lock, and PulseAudio's (pa_mutex_lock) aborts under valgrind when they
+# do, in test_reset_audio2 for example.
+VALGRIND_FAIR_TESTS = frozenset(
+    {
+        "test_canvas_lifetimes",
+        "test_canvas_render_release",
+        "test_context_registry_threads",
+        "test_image_source_async",
+        "test_source_size_filter_walk",
+        "test_vst2_hotpath",
+    }
+)
 # gdb reads the symbols of valgrind and of OBS before it prints a thread; on
 # 2026-12-18 it ran until the job was cancelled (#7001).
 BACKTRACE_TIMEOUT = 120
@@ -853,7 +869,8 @@ def run_one_test(tool: str, test: Test, command: list[str], layout: Layout, disp
         # test, and some wrappers take the binary as their only argument, so
         # valgrind runs the binary itself, without its wrappers (#7889).
         index = binary_index(test.name, command) or 0
-        command = [*VALGRIND, f"--log-file={tests_dir / f'{test.name}.vg.log'}", *command[index:]]
+        fair = ["--fair-sched=yes"] if test.name in VALGRIND_FAIR_TESTS else []
+        command = [*VALGRIND, *fair, f"--log-file={tests_dir / f'{test.name}.vg.log'}", *command[index:]]
     else:
         fast = unwind_policy().fast_unwind(tool, test.name)
         env = dict(os.environ, **sanitizer_options(tests_dir, f"{test.name}.", fast_unwind=fast))

@@ -304,6 +304,36 @@ class SanitizeHarnessTest(unittest.TestCase):
                 else:
                     self.assertEqual(command, [*wrapper, str(binary), "-v"])
 
+    def test_valgrind_shares_the_turns_fairly_only_for_the_named_tests(self):
+        """A thread that reads in a loop keeps valgrind's one turn, and the
+        thread it waits for never finishes: six tests used their full ten
+        minutes every night (#8488). Not for every test: under fair turns
+        PulseAudio's mutex aborts test_reset_audio2."""
+        layout = self.module.Layout(root=self.out, out=self.out, build=self.out, inst=self.out, bin_dir=self.out)
+        (self.out / "tests").mkdir()
+        fair = {
+            "test_canvas_lifetimes",
+            "test_canvas_render_release",
+            "test_context_registry_threads",
+            "test_image_source_async",
+            "test_source_size_filter_walk",
+            "test_vst2_hotpath",
+        }
+        for name in sorted(fair | {"test_reset_audio2"}):
+            binary = self.executable(name)
+            test = self.module.Test(name=name, workdir=str(self.out), command=())
+            for tool in ("valgrind", "asan"):
+                with self.subTest(name=name, tool=tool), patch.object(self.module.subprocess, "Popen") as popen:
+                    popen.return_value.wait.return_value = 0
+                    popen.return_value.returncode = 0
+                    self.assertEqual(self.module.run_one_test(tool, test, [str(binary)], layout), 0)
+                    command = popen.call_args.args[0]
+                    self.assertEqual(command[-1], str(binary))
+                    self.assertEqual("--fair-sched=yes" in command, tool == "valgrind" and name in fair)
+        for name in fair:
+            path = Path(__file__).resolve().parents[1] / "test" / "cmocka" / name
+            self.assertTrue(path.with_suffix(".c").exists() or path.with_suffix(".cpp").exists(), name)
+
     def test_a_non_executable_binary_is_not_run(self):
         missing = self.out / "test_missing"
         self.assertEqual(self.module.test_command(self.module.Test("test_missing", "", (str(missing),))), [])

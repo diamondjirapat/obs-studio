@@ -135,5 +135,14 @@ and `test_audio_clock_drift` still never finish, so the harness stops them after
 120 s under valgrind (`VALGRIND_ENDLESS_TESTS`, #7001). A pass that the job's
 limit stops keeps its results: the triage then says how many tests have one.
 
+On 2027-01-02 (run 53307338866) the limit stopped the pass again, after 156
+minutes of tests. Six tests used their full 600 s on every night: in each, one
+thread reads in a loop until another one is done. valgrind runs one thread at a
+time and does not share the turns fairly, so the reader kept the turn. These
+tests now run with `--fair-sched=yes` (`VALGRIND_FAIR_TESTS`, #8488) and finish
+in 36 to 240 s. If a new test with such a loop hits the limit, add it there.
+The option is not on for all tests, because PulseAudio's mutex aborts under
+valgrind when two threads meet at it, and fair turns make that more frequent.
+
 `stale_after`: the numbers change with the runner and the test set; re-measure
 from the latest `sanitizers.yaml` run after that date.
