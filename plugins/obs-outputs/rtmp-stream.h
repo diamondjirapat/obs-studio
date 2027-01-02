@@ -105,7 +105,9 @@ struct rtmp_stream {
 	/* frame drop variables */
 	int64_t drop_threshold_usec;
 	int64_t pframe_drop_threshold_usec;
-	int min_priority;
+	/* Above 0 after a drop: the track's next packets are dropped up to one
+	 * of this priority. Per track, because a keyframe only helps its own. */
+	int min_priority[MAX_OUTPUT_VIDEO_ENCODERS];
 	float congestion;
 
 	int64_t last_dts_usec;

@@ -2450,6 +2450,18 @@ area.
   [#526](https://github.com/obs-rust/obs-studio/issues/526), PR
   [#527](https://github.com/obs-rust/obs-studio/pull/527), upstream
   [obsproject/obs-studio#12952](https://github.com/obsproject/obs-studio/issues/12952).
+- With dynamic bitrate on, an RTMP stream no longer falls behind without a
+  limit when the connection cannot carry even the lower bitrate. When more
+  than 5 seconds are waiting to be sent, or your own P-frame threshold if it
+  is longer, OBS drops video until the next keyframe and counts the dropped
+  frames. Audio and keyframes stay. Upstream OBS never drops frames in this
+  mode, so a pause in the connection of 5 to 10 seconds can now show as a
+  freeze instead of arriving late. *All*, pending merge. Issue
+  [#8166](https://github.com/obs-rust/obs-studio/issues/8166).
+- After dropped frames in an RTMP stream with several video tracks, each track
+  waits for its own keyframe. Before, a keyframe of one track let the others
+  go on with a broken picture. *All*, pending merge. Issue
+  [#8166](https://github.com/obs-rust/obs-studio/issues/8166).
 - With dynamic bitrate on, a video bitrate that you change while live stays
   in effect after network congestion. *All*, 2026-10-13. Issue
   [#574](https://github.com/obs-rust/obs-studio/issues/574), PR

@@ -32,6 +32,8 @@
 /* dynamic bitrate coefficients */
 #define DBR_INC_TIMER (4ULL * SEC_TO_NSEC)
 #define DBR_TRIGGER_USEC (200ULL * MSEC_TO_USEC)
+/* With dynamic bitrate, frames are only dropped as a last resort (#8166). */
+#define DBR_DROP_THRESHOLD_USEC ((int64_t)5000000)
 #define MIN_ESTIMATE_DURATION_MS 1000
 #define MAX_ESTIMATE_DURATION_MS 2000
 
@@ -1272,7 +1274,8 @@ static bool init_connect(struct rtmp_stream *stream)
 	os_atomic_set_bool(&stream->encode_error, false);
 	stream->total_bytes_sent = 0;
 	stream->dropped_frames = 0;
-	stream->min_priority = 0;
+	memset(stream->min_priority, 0, sizeof(stream->min_priority));
+	memset(stream->video_codec, 0, sizeof(stream->video_codec));
 	stream->got_first_packet = false;
 
 	settings = obs_output_get_settings(stream->output);
@@ -1383,7 +1386,7 @@ static bool init_connect(struct rtmp_stream *stream)
 	}
 
 	if (stream->dbr_enabled) {
-		info("Dynamic bitrate enabled.  Dropped frames begone!");
+		info("Dynamic bitrate enabled. Frames are only dropped when more than 5 seconds are waiting to be sent.");
 	}
 
 	if (drop_p < (drop_b + 200))
@@ -1520,8 +1523,11 @@ static void drop_frames(struct rtmp_stream *stream, const char *name, int highes
 	deque_free(&stream->packets);
 	stream->packets = new_buf;
 
-	if (stream->min_priority < highest_priority)
-		stream->min_priority = highest_priority;
+	for (size_t i = 0; i < MAX_OUTPUT_VIDEO_ENCODERS; i++) {
+		/* A track without an encoder never gets the keyframe to go on. */
+		if (stream->video_codec[i] != CODEC_NONE && stream->min_priority[i] < highest_priority)
+			stream->min_priority[i] = highest_priority;
+	}
 	if (!num_frames_dropped)
 		return;
 
@@ -1758,16 +1764,15 @@ static void check_to_drop_frames(struct rtmp_stream *stream, bool pframes)
 		stream->congestion = (float)buffer_duration_usec / (float)drop_threshold;
 	}
 
-	/* alternatively, drop only pframes:
-	 * (!pframes && stream->dbr_enabled)
-	 * but let's test without dropping frames
-	 * at all first */
-	if (stream->dbr_enabled) {
+	/* The bitrate handles a short dip without a dropped frame. When it is
+	 * not enough, or a blocked send gives it nothing to go by, the second
+	 * check drops, so that the stream does not fall further and further
+	 * behind (#8166). */
+	if (stream->dbr_enabled && pframes) {
+		if (drop_threshold < DBR_DROP_THRESHOLD_USEC)
+			drop_threshold = DBR_DROP_THRESHOLD_USEC;
+	} else if (stream->dbr_enabled) {
 		bool bitrate_changed = false;
-
-		if (pframes) {
-			return;
-		}
 
 		if ((uint64_t)buffer_duration_usec >= DBR_TRIGGER_USEC) {
 			pthread_mutex_lock(&stream->dbr_mutex);
@@ -1795,11 +1800,12 @@ static bool add_video_packet(struct rtmp_stream *stream, struct encoder_packet *
 
 	/* if currently dropping frames, drop packets until it reaches the
 	 * desired priority */
-	if (packet->drop_priority < stream->min_priority) {
+	int *min_priority = &stream->min_priority[packet->track_idx];
+	if (packet->drop_priority < *min_priority) {
 		stream->dropped_frames++;
 		return false;
 	} else {
-		stream->min_priority = 0;
+		*min_priority = 0;
 	}
 
 	stream->last_dts_usec = packet->dts_usec;
@@ -1948,8 +1954,13 @@ static float rtmp_stream_congestion(void *data)
 					   : 0.0f;
 		pthread_mutex_unlock(&stream->write_buf_mutex);
 		return congestion;
-	} else
-		return stream->min_priority > 0 ? 1.0f : stream->congestion;
+	}
+
+	for (size_t i = 0; i < MAX_OUTPUT_VIDEO_ENCODERS; i++) {
+		if (stream->min_priority[i] > 0)
+			return 1.0f;
+	}
+	return stream->congestion;
 }
 
 static int rtmp_stream_connect_time(void *data)
@@ -1992,6 +2003,7 @@ struct obs_output_info rtmp_output_info = {
 #undef MSEC_TO_NSEC
 #undef DBR_INC_TIMER
 #undef DBR_TRIGGER_USEC
+#undef DBR_DROP_THRESHOLD_USEC
 #undef MIN_ESTIMATE_DURATION_MS
 #undef MAX_ESTIMATE_DURATION_MS
 #undef socklen_t
