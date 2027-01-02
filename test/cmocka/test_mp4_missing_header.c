@@ -1,5 +1,5 @@
 /* A Hybrid MP4/MOV recording must still open when an encoder reports no header
- * data (#8033).
+ * data, or data that no codec configuration can be built from (#8033).
  *
  * The muxer then left the avcC or hvcC box out. FFmpeg, and with it most
  * players, refuses such a file as a whole: the sound and the other video
@@ -58,6 +58,8 @@ static const uint8_t avc_picture[] = {0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xc0, 
 				      0x00, 0x01, 0x42, 0xdf, 0x27, 0x27, 0x27, 0x5d, 0x75, 0xd7, 0x5d, 0x75, 0xd7,
 				      0x5d, 0x75, 0xd7, 0x80};
 #define AVC_SETS_SIZE 34
+/* The SPS alone: without a PPS no avcC can be built. */
+#define AVC_SPS_SIZE 25
 
 #ifdef ENABLE_HEVC
 static const uint8_t hevc_picture[] = {
@@ -69,6 +71,8 @@ static const uint8_t hevc_picture[] = {
 	/* the picture */
 	0x00, 0x00, 0x01, 0x28, 0x01, 0xaf, 0x0a, 0x60, 0xf9, 0x71, 0xc7, 0xff, 0xdb, 0x9f, 0xb8, 0x6c, 0xc0};
 #define HEVC_SETS_SIZE 83
+/* The VPS and the SPS: without a PPS no hvcC can be built. */
+#define HEVC_VPS_SPS_SIZE 72
 #endif
 
 /* Silence */
@@ -374,6 +378,38 @@ static void hevc_without_header_in_packets_either(void **state)
 #endif
 }
 
+static void h264_with_unusable_header(void **state)
+{
+	(void)state;
+	video.extra_size = AVC_SPS_SIZE;
+	check_files("H.264 with an unusable header", FRAMES, "video A");
+}
+
+/* The sound is not lost with the picture. */
+static void h264_with_unusable_header_and_no_sets(void **state)
+{
+	(void)state;
+	video.extra_size = AVC_SPS_SIZE;
+	video.packet += AVC_SETS_SIZE;
+	video.packet_size -= AVC_SETS_SIZE;
+	check_files("H.264 with an unusable header, no sets", 0, "video A");
+}
+
+static void hevc_with_unusable_header(void **state)
+{
+	(void)state;
+#ifdef ENABLE_HEVC
+	video.codec = "hevc";
+	video.extra = hevc_picture;
+	video.extra_size = HEVC_VPS_SPS_SIZE;
+	video.packet = hevc_picture;
+	video.packet_size = sizeof(hevc_picture);
+	check_files("HEVC with an unusable header", FRAMES, "video A");
+#else
+	skip();
+#endif
+}
+
 int main(void)
 {
 	const struct CMUnitTest tests[] = {
@@ -382,6 +418,9 @@ int main(void)
 		cmocka_unit_test_setup(h264_without_header_in_packets_either, setup),
 		cmocka_unit_test_setup(hevc_without_header, setup),
 		cmocka_unit_test_setup(hevc_without_header_in_packets_either, setup),
+		cmocka_unit_test_setup(h264_with_unusable_header, setup),
+		cmocka_unit_test_setup(h264_with_unusable_header_and_no_sets, setup),
+		cmocka_unit_test_setup(hevc_with_unusable_header, setup),
 	};
 	return cmocka_run_group_tests(tests, NULL, NULL);
 }
