@@ -86,8 +86,8 @@ static void a_missing_camera_is_explained()
 
 	for (int i = 0; i < 2; i++) {
 		const QString text = window.click();
-		for (const char *part : {"v4l2loopback-dkms", "akmod-v4l2loopback", "pacman", "Secure Boot", "Flatpak",
-					 "restart OBS", "https://example.com/camera"}) {
+		for (const char *part : {"v4l2loopback-dkms", "linux-headers-amd64", "akmod-v4l2loopback", "pacman",
+					 "Secure Boot", "Flatpak", "restart OBS", "https://example.com/camera"}) {
 			check(text.contains(part), part);
 		}
 		check(!text.contains("%1"), "the link is filled in");
