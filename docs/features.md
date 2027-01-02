@@ -2906,8 +2906,8 @@ area.
   the recording. Mostly short recordings were affected. *All*, pending merge.
   Issue [#7970](https://github.com/obs-rust/obs-studio/issues/7970).
 - A Hybrid MP4 or MOV recording still opens when its H.264 or HEVC encoder
-  reports no header data. Before, players refused the whole file, the sound
-  included. The log names the encoder. *All*, pending merge. Issue
+  reports no header data, or broken header data. Before, players refused the
+  whole file, the sound included. The log names the encoder. *All*, pending merge. Issue
   [#8033](https://github.com/obs-rust/obs-studio/issues/8033).
 - A recording that could not be completed at its end, for example because the
   disk was full, is reported as a recording error instead of as saved. A

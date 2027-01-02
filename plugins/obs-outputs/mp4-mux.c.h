@@ -105,7 +105,7 @@ static void describe_sound(struct obs_outputs_mp4_track *out, obs_encoder_t *enc
 }
 
 /* Configuration records without parameter sets (ISO/IEC 14496-15, 5.3.3.1 and
- * 8.3.3.1), for an encoder that reports none. FFmpeg refuses the whole file, the
+ * 8.3.3.1), for an encoder that reports none, or broken ones. FFmpeg refuses the whole file, the
  * sound included, if a track has no record. With one of these the file opens, and
  * the video plays if its packets carry the parameter sets. The profile and level
  * are placeholders. Both say that the length of a NAL unit has 4 bytes. */
@@ -124,14 +124,8 @@ static const uint8_t hevc_config_without_sets[] = {
 	0,                         /* no parameter sets */
 };
 
-static void describe_missing_config(struct obs_outputs_mp4_track *out, const struct mp4_track *track)
+static void describe_config_without_sets(struct obs_outputs_mp4_track *out, const struct mp4_track *track)
 {
-	/* PCM has none to report. */
-	if (track->codec == MP4_CODEC_PCM_I16 || track->codec == MP4_CODEC_PCM_I24 || track->codec == MP4_CODEC_PCM_F32)
-		return;
-	blog(LOG_ERROR, "[mp4 muxer] encoder '%s' reported no header data, its track may not play",
-	     obs_encoder_get_name(track->encoder));
-
 	if (track->codec == MP4_CODEC_H264) {
 		out->config = avc_config_without_sets;
 		out->config_size = sizeof(avc_config_without_sets);
@@ -140,6 +134,16 @@ static void describe_missing_config(struct obs_outputs_mp4_track *out, const str
 		out->config_size = sizeof(hevc_config_without_sets);
 	}
 	out->has_config = out->config != NULL;
+}
+
+static void describe_missing_config(struct obs_outputs_mp4_track *out, const struct mp4_track *track)
+{
+	/* PCM has none to report. */
+	if (track->codec == MP4_CODEC_PCM_I16 || track->codec == MP4_CODEC_PCM_I24 || track->codec == MP4_CODEC_PCM_F32)
+		return;
+	blog(LOG_ERROR, "[mp4 muxer] encoder '%s' reported no header data, its track may not play",
+	     obs_encoder_get_name(track->encoder));
+	describe_config_without_sets(out, track);
 }
 
 /* The contents of the codec's configuration box. Returns what to free. */
@@ -170,13 +174,13 @@ static uint8_t *describe_config(struct obs_outputs_mp4_track *out, const struct 
 		out->config_size = size;
 		return NULL;
 	}
-	/* No configuration record could be built from the encoder's data: write
-	 * no box, as for an encoder without data, rather than one whose size
-	 * counts bytes it does not hold (#7862). */
+	/* No configuration record could be built from the encoder's data: go on
+	 * as for an encoder without data (#8033), rather than write a box whose
+	 * size counts bytes it does not hold (#7862). */
 	if (!header) {
 		blog(LOG_ERROR, "[mp4 muxer] encoder '%s' gave header data no codec configuration can be built from",
 		     obs_encoder_get_name(track->encoder));
-		out->has_config = false;
+		describe_config_without_sets(out, track);
 		return NULL;
 	}
 	out->config = header;
