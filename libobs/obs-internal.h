@@ -788,6 +788,22 @@ extern void obs_gpu_encode_gate_add_waiter(struct gpu_encode_gate *gate);
 extern bool obs_gpu_encode_gate_remove_waiter(struct gpu_encode_gate *gate);
 extern bool obs_gpu_encode_gate_has_waiters(struct gpu_encode_gate *gate);
 
+/* Whether the core's graphics thread runs (#7715): down, starting, running,
+ * stopping. starting(), started(), start_failed(), stopping() and stopped()
+ * are the changes that obs_init_video() and stop_video() make; each is false
+ * and changes nothing when the state is not the one before it. exists() is
+ * true from started() to stopped(): a graphics task will run. Any thread may
+ * call it, without a lock. NULL has no thread. */
+struct graphics_thread_state;
+extern struct graphics_thread_state *obs_graphics_thread_state_create(void);
+extern void obs_graphics_thread_state_destroy(struct graphics_thread_state *state);
+extern bool obs_graphics_thread_state_starting(struct graphics_thread_state *state);
+extern bool obs_graphics_thread_state_started(struct graphics_thread_state *state);
+extern bool obs_graphics_thread_state_start_failed(struct graphics_thread_state *state);
+extern bool obs_graphics_thread_state_stopping(struct graphics_thread_state *state);
+extern bool obs_graphics_thread_state_stopped(struct graphics_thread_state *state);
+extern bool obs_graphics_thread_state_exists(struct graphics_thread_state *state);
+
 /* The thread of a mix's GPU encode loop (#7707). start() runs fn(param) on
  * a new thread (its return value is dropped) and is NULL when no thread
  * could be started; join() returns once fn has returned and frees the
@@ -886,7 +902,8 @@ struct obs_core_video {
 	uint64_t video_half_frame_interval_ns;
 	pthread_t video_thread;
 	struct obs_video_stats stats;
-	bool thread_initialized;
+	/* Lives as long as the core. */
+	struct graphics_thread_state *graphics_thread_state;
 
 	gs_texture_t *transparent_texture;
 

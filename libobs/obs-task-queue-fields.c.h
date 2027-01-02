@@ -94,10 +94,10 @@ void obs_task_queue_unlock_audio(void)
 	pthread_mutex_unlock(&obs->audio.task_mutex);
 }
 
-bool obs_task_queue_video_thread_initialized(void);
-bool obs_task_queue_video_thread_initialized(void)
+struct graphics_thread_state *obs_task_queue_graphics_thread_state(void);
+struct graphics_thread_state *obs_task_queue_graphics_thread_state(void)
 {
-	return obs->video.thread_initialized;
+	return obs->video.graphics_thread_state;
 }
 
 bool obs_task_queue_has_audio(void);

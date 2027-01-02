@@ -1,0 +1,15 @@
+{
+  "reason": "obs_startup() creates the graphics thread's Rust state, and the shutdown frees it (#7715)",
+  "areas": {
+    "core": {
+      "accessor": {
+        "files": 0,
+        "lines": -7
+      },
+      "other": {
+        "files": 0,
+        "lines": 6
+      }
+    }
+  }
+}

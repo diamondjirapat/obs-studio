@@ -156,8 +156,8 @@ unsafe impl Calls for Rec {
         // SAFETY: logs and runs the fixture's destroy queue.
         unsafe { oracle_tq_wait(queue) }
     }
-    fn video_thread_initialized() -> bool {
-        Libobs::video_thread_initialized()
+    fn graphics_thread_exists() -> bool {
+        Libobs::graphics_thread_exists()
     }
     fn has_audio() -> bool {
         Libobs::has_audio()

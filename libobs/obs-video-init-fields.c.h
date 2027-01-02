@@ -39,19 +39,10 @@ void obs_video_init_signal_video_reset(void)
 	signal_handler_signal(obs->signals, "video_reset", &parameters);
 }
 
-void obs_video_init_set_thread_initialized(bool value);
-void obs_video_init_set_thread_initialized(bool value)
+struct graphics_thread_state *obs_video_init_thread_state(void);
+struct graphics_thread_state *obs_video_init_thread_state(void)
 {
-	/* obs_queue_task() reads it under this lock. */
-	pthread_mutex_lock(&obs->video.task_mutex);
-	obs->video.thread_initialized = value;
-	pthread_mutex_unlock(&obs->video.task_mutex);
-}
-
-bool obs_video_init_thread_initialized(void);
-bool obs_video_init_thread_initialized(void)
-{
-	return obs->video.thread_initialized;
+	return obs->video.graphics_thread_state;
 }
 
 void obs_video_init_join_graphics_thread(void);

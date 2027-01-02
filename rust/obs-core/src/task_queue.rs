@@ -190,8 +190,9 @@ pub trait Host {
     fn queue_destroy(&mut self, queue: Self::Queue, task: Self::Task);
     /// `os_task_queue_wait(queue)`.
     fn wait_destroy(&mut self, queue: Self::Queue) -> bool;
-    /// `obs->video.thread_initialized`; written under the graphics task lock.
-    fn video_thread_initialized(&mut self) -> bool;
+    /// [`GraphicsThreadState::exists`](crate::graphics_thread_state::GraphicsThreadState::exists)
+    /// of the core: a graphics task will run.
+    fn graphics_thread_exists(&mut self) -> bool;
     /// `obs->audio.audio != NULL`.
     fn has_audio(&mut self) -> bool;
     /// The task `task_wait_callback` with `waiter` as its param: it calls
@@ -311,7 +312,7 @@ fn submit<H: Host>(
                 return false;
             }
             // The wait goes on: another thread may still start the video.
-            let no_thread = waited_for && !host.video_thread_initialized();
+            let no_thread = waited_for && !host.graphics_thread_exists();
             host.push(Locked::Graphics, task);
             host.unlock(Locked::Graphics);
             if no_thread {
@@ -331,7 +332,7 @@ fn submit<H: Host>(
 
 /// `obs_wait_for_destroy_queue()`.
 pub fn wait_for_destroy_queue<H: Host>(host: &mut H) -> bool {
-    let wait_video = host.video_thread_initialized();
+    let wait_video = host.graphics_thread_exists();
     let wait_audio = host.has_audio();
     if wait_video || wait_audio {
         let (failed, event) = host.event_init(OS_EVENT_TYPE_AUTO);

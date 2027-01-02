@@ -16,14 +16,14 @@ int obs_init_video(struct obs_video_info *ovi)
 	if (!restore_canvases())
 		return OBS_VIDEO_FAIL;
 
-	int errorcode = obs_host_create_graphics_thread(&video->video_thread, obs);
-	if (errorcode != 0)
+	if (!obs_graphics_thread_state_starting(video->graphics_thread_state))
 		return OBS_VIDEO_FAIL;
-
-	/* obs_queue_task() reads it under this lock. */
-	pthread_mutex_lock(&video->task_mutex);
-	video->thread_initialized = true;
-	pthread_mutex_unlock(&video->task_mutex);
+	int errorcode = obs_host_create_graphics_thread(&video->video_thread, obs);
+	if (errorcode != 0) {
+		obs_graphics_thread_state_start_failed(video->graphics_thread_state);
+		return OBS_VIDEO_FAIL;
+	}
+	obs_graphics_thread_state_started(video->graphics_thread_state);
 
 	calldata_t parameters = {0};
 	signal_handler_signal(obs->signals, "video_reset", &parameters);
@@ -41,10 +41,8 @@ void stop_video(void)
 	struct obs_core_video *video = &obs->video;
 	void *thread_retval;
 
-	if (video->thread_initialized) {
+	if (obs_graphics_thread_state_stopping(video->graphics_thread_state)) {
 		pthread_join(video->video_thread, &thread_retval);
-		pthread_mutex_lock(&video->task_mutex);
-		video->thread_initialized = false;
-		pthread_mutex_unlock(&video->task_mutex);
+		obs_graphics_thread_state_stopped(video->graphics_thread_state);
 	}
 }

@@ -231,7 +231,8 @@ the main live C user.
 
 | Group | Fields | Class | C tests that decide it |
 |---|---|---|---|
-| Video thread | `video_thread`, `thread_initialized` | R | none |
+| Video thread | `graphics_thread_state` (Rust, #7715: whether the thread runs) | R | none |
+| Video thread handle | `video_thread` | C: each host creates it into a `pthread_t` (`obs_host_create_graphics_thread()`), and only the video init and stop touch it | none |
 | Video reset lock | `reset_mutex` | C until `obs.c.h` is ported, then R | none |
 | Video timing | `video_frame_interval_ns`, `stats`, `sdr_white_level`, `hdr_nominal_peak_level`, `graphics` | M | `video_level_queries`, `video_info_query` |
 | Video timing, private | `video_half_frame_interval_ns` | R | none |

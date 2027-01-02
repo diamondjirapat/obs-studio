@@ -94,6 +94,7 @@ pub mod gpu_encode_start_stop;
 pub mod gpu_encode_sync;
 pub mod gpu_encode_thread;
 pub mod gpu_owner;
+pub mod graphics_thread_state;
 pub mod hotkeys_background_status;
 pub mod hotkeys_init;
 pub mod latest_input_type_id;

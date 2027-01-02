@@ -8,13 +8,13 @@
 //! double the two sides reach through the same name, so the log of effects
 //! compares exactly: the steps in order with the answer each gave, the two
 //! intervals written to the core, the code the initialize returns and
-//! `thread_initialized` after the call.
+//! the state of the graphics thread after the call.
 //!
 //! The fixture lists no mix, so the teardown's walk is the lock, the read and
 //! the unlock, and the join is a double: no thread is created and no
-//! `video_t`, canvas or signal handler is dereferenced. Three mutants of the C
-//! side (a dropped signal, the two canvas steps swapped, a failed thread
-//! hidden) show the probes see the steps they cover.
+//! `video_t`, canvas or signal handler is dereferenced. Four mutants of the
+//! C side (a dropped signal, the two canvas steps swapped, a failed thread
+//! hidden, a failed start not undone) show the probes see the steps they cover.
 use core::ffi::{CStr, c_char, c_int, c_void};
 use std::sync::MutexGuard;
 
@@ -30,7 +30,7 @@ struct Case {
     canvases_ok: u32,
     /// `obs_host_create_graphics_thread()`'s answer: 0 created it.
     create_thread: i32,
-    /// `thread_initialized` before the call; only the teardown reads it.
+    /// A graphics thread runs before the call.
     thread_initialized: u32,
 }
 
@@ -65,13 +65,15 @@ unsafe extern "C" {
     fn oracle_vi_frame_interval_ns() -> u64;
     fn oracle_vi_half_frame_interval_ns() -> u64;
     fn oracle_vi_thread_initialized() -> bool;
+    fn oracle_vi_can_start() -> bool;
 
     fn obs_init_video(ovi: *mut c_void) -> c_int;
     fn stop_video();
 }
 
 /// What one run left behind: the code (none for the teardown), the whole
-/// effect log, the two intervals the run wrote and the flag after it.
+/// effect log, the two intervals the run wrote, whether there is a thread
+/// after it and whether the next reset could start one.
 #[derive(Debug, PartialEq, Eq)]
 struct Run {
     code: Option<i32>,
@@ -79,6 +81,7 @@ struct Run {
     frame_ns: u64,
     half_frame_ns: u64,
     thread_initialized: bool,
+    can_start: bool,
 }
 
 fn observe(code: Option<i32>) -> Run {
@@ -96,6 +99,7 @@ fn observe(code: Option<i32>) -> Run {
             frame_ns: oracle_vi_frame_interval_ns(),
             half_frame_ns: oracle_vi_half_frame_interval_ns(),
             thread_initialized: oracle_vi_thread_initialized(),
+            can_start: oracle_vi_can_start(),
         }
     }
 }
@@ -164,7 +168,25 @@ fn init_cases() -> Vec<(&'static str, Case)> {
             "a thread that fails",
             Case::OK.without(|c| c.create_thread = -4),
         ),
+        (
+            "a thread that still runs",
+            Case::OK.without(|c| c.thread_initialized = 1),
+        ),
     ]
+}
+
+/// After a failed start the next reset can start the thread, and over a
+/// running one no second thread is created.
+#[test]
+fn a_failed_start_can_be_repeated() {
+    let _guard = lock();
+    let failed = shim_init(&Case::OK.without(|c| c.create_thread = -4));
+    assert!(!failed.thread_initialized && failed.can_start);
+    let running = shim_init(&Case::OK.without(|c| c.thread_initialized = 1));
+    assert_eq!(running.code, Some(-1));
+    assert!(running.thread_initialized && !running.trace.contains("thread"));
+    // SAFETY: the fixture is this thread's and the runs are over.
+    unsafe { oracle_vi_free() };
 }
 
 /// The teardown with and without a thread to join.
@@ -259,14 +281,14 @@ fn a_failing_step_ends_the_initialize() {
     unsafe { oracle_vi_free() };
 }
 
-/// The join is taken only when the flag says the host created the thread, and
-/// it clears the flag.
+/// The join is taken only when the host created the thread, and there is none
+/// after it.
 #[test]
 fn the_join_runs_only_with_a_created_thread() {
     let _guard = lock();
     let joined = c_stop(&Case::OK.without(|c| c.thread_initialized = 1));
     assert!(joined.trace.contains("join"));
-    assert!(!joined.thread_initialized);
+    assert!(!joined.thread_initialized && joined.can_start);
     let idle = c_stop(&Case::OK);
     assert!(!idle.trace.contains("join"));
     assert!(!idle.thread_initialized);
@@ -276,7 +298,7 @@ fn the_join_runs_only_with_a_created_thread() {
 
 /// Each mutant breaks one compared item and must be seen: the dropped signal
 /// and the swapped steps are the log, the hidden failure is the code and the
-/// flag.
+/// state, the start that is not undone is the state.
 #[test]
 fn mutants_are_seen() {
     let _guard = lock();
@@ -284,6 +306,7 @@ fn mutants_are_seen() {
         (1, Case::OK),
         (2, Case::OK),
         (3, Case::OK.without(|c| c.create_thread = -4)),
+        (4, Case::OK.without(|c| c.create_thread = -4)),
     ];
     for (which, case) in mutants {
         let real = c_init(&case);

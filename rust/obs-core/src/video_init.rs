@@ -39,8 +39,13 @@ pub trait Host {
     fn restore_canvases(&mut self) -> bool;
     /// `obs_host_create_graphics_thread(&video->video_thread, obs) == 0`.
     fn create_graphics_thread(&mut self) -> bool;
-    fn set_thread_initialized(&mut self, value: bool);
-    fn thread_initialized(&mut self) -> bool;
+    /// [`GraphicsThreadState::starting`](crate::graphics_thread_state::GraphicsThreadState::starting).
+    fn thread_starting(&mut self) -> bool;
+    fn thread_started(&mut self);
+    fn thread_start_failed(&mut self);
+    /// True when there is a thread, for this caller to join.
+    fn thread_stopping(&mut self) -> bool;
+    fn thread_stopped(&mut self);
     /// `pthread_join(video->video_thread, &thread_retval)`.
     fn join_graphics_thread(&mut self);
     /// `signal_handler_signal(obs->signals, "video_reset", ...)`.
@@ -55,7 +60,7 @@ pub trait Host {
 
 /// `obs_init_video()`: the two intervals, the main canvas, the rest of them, the
 /// graphics thread and the signal; the first step that fails ends it with
-/// `OBS_VIDEO_FAIL`, and the thread is marked initialized only once it exists.
+/// `OBS_VIDEO_FAIL`, and the thread is marked started only once it exists.
 pub fn init_video<H: Host>(host: &mut H, info: &Info) -> i32 {
     let frame_ns = mul_div64(SECOND_NS, u64::from(info.fps_den), u64::from(info.fps_num));
     let half_frame_ns = mul_div64(
@@ -74,18 +79,22 @@ pub fn init_video<H: Host>(host: &mut H, info: &Info) -> i32 {
         return FAIL;
     }
 
+    if !host.thread_starting() {
+        return FAIL;
+    }
     if !host.create_graphics_thread() {
+        host.thread_start_failed();
         return FAIL;
     }
 
-    host.set_thread_initialized(true);
+    host.thread_started();
     host.signal_video_reset();
 
     SUCCESS
 }
 
 /// `stop_video()`: every mix's video stopped under the mix lock, then the
-/// graphics thread joined when it was initialized, clearing the flag.
+/// graphics thread joined when there is one.
 pub fn stop_video<H: Host>(host: &mut H) {
     host.lock_mixes();
     for index in 0..host.mix_count() {
@@ -93,8 +102,8 @@ pub fn stop_video<H: Host>(host: &mut H) {
     }
     host.unlock_mixes();
 
-    if host.thread_initialized() {
+    if host.thread_stopping() {
         host.join_graphics_thread();
-        host.set_thread_initialized(false);
+        host.thread_stopped();
     }
 }

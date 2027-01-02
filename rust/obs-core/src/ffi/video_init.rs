@@ -10,6 +10,7 @@
 use core::ffi::{c_int, c_void};
 
 use crate::ffi::canvas_video_info_getter::VideoInfo;
+use crate::graphics_thread_state::GraphicsThreadState;
 use crate::video_init::{Host, Info, init_video};
 
 unsafe extern "C" {
@@ -17,8 +18,7 @@ unsafe extern "C" {
     fn obs_video_init_reset_main_canvas(ovi: *mut c_void) -> bool;
     fn obs_video_init_restore_canvases() -> bool;
     fn obs_video_init_create_graphics_thread() -> bool;
-    fn obs_video_init_set_thread_initialized(value: bool);
-    fn obs_video_init_thread_initialized() -> bool;
+    fn obs_video_init_thread_state() -> *const GraphicsThreadState;
     fn obs_video_init_join_graphics_thread();
     fn obs_video_init_signal_video_reset();
     fn obs_video_init_lock_mixes();
@@ -27,6 +27,12 @@ unsafe extern "C" {
     fn obs_video_init_mix_video(index: usize) -> *mut c_void;
 
     fn video_output_stop(video: *mut c_void);
+}
+
+/// The state of the core's graphics thread; `None` for a core without one.
+fn thread_state<'a>() -> Option<&'a GraphicsThreadState> {
+    // SAFETY: the initialized core's state, which lives as long as the core.
+    unsafe { obs_video_init_thread_state().as_ref() }
 }
 
 /// The caller's `struct obs_video_info` and the mix list it walks.
@@ -58,18 +64,29 @@ impl Host for Core {
         unsafe { obs_video_init_create_graphics_thread() }
     }
 
-    fn set_thread_initialized(&mut self, value: bool) {
-        // SAFETY: one bool of the core's video state.
-        unsafe { obs_video_init_set_thread_initialized(value) };
+    fn thread_starting(&mut self) -> bool {
+        thread_state().is_some_and(GraphicsThreadState::starting)
     }
 
-    fn thread_initialized(&mut self) -> bool {
-        // SAFETY: one bool of the core's video state.
-        unsafe { obs_video_init_thread_initialized() }
+    fn thread_started(&mut self) {
+        thread_state().map(GraphicsThreadState::started);
+    }
+
+    fn thread_start_failed(&mut self) {
+        thread_state().map(GraphicsThreadState::start_failed);
+    }
+
+    fn thread_stopping(&mut self) -> bool {
+        thread_state().is_some_and(GraphicsThreadState::stopping)
+    }
+
+    fn thread_stopped(&mut self) {
+        thread_state().map(GraphicsThreadState::stopped);
     }
 
     fn join_graphics_thread(&mut self) {
-        // SAFETY: the thread was created and is initialized.
+        // SAFETY: the thread was created, and only this caller joins it
+        // (`thread_stopping()`).
         unsafe { obs_video_init_join_graphics_thread() };
     }
 

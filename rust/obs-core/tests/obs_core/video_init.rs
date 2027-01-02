@@ -3,7 +3,7 @@
 //! A recording `Host` poses as the core and its video state: it logs every step
 //! in order and answers each from the test's script. That pins the C's order —
 //! the two intervals first, the main canvas before the rest, the thread only
-//! after every canvas reset, `thread_initialized` only once the thread exists,
+//! after every canvas reset, marked started only once it exists,
 //! and the mix walk inside its lock before the join.
 
 use obs_core::video_init::{Host, Info, init_video, stop_video};
@@ -16,13 +16,16 @@ enum Step {
     ResetMainCanvas,
     RestoreCanvases,
     CreateGraphicsThread,
-    SetThreadInitialized(bool),
+    Starting(bool),
+    Started,
+    StartFailed,
     SignalVideoReset,
     LockMixes,
     MixCount(usize),
     StopMixVideo(usize),
     UnlockMixes,
-    ThreadInitialized(bool),
+    Stopping(bool),
+    Stopped,
     JoinGraphicsThread,
 }
 
@@ -74,14 +77,28 @@ impl Host for Fake {
         self.answers.graphics_thread
     }
 
-    fn set_thread_initialized(&mut self, value: bool) {
-        self.steps.push(Step::SetThreadInitialized(value));
+    fn thread_starting(&mut self) -> bool {
+        let starts = !self.answers.thread_initialized;
+        self.steps.push(Step::Starting(starts));
+        starts
     }
 
-    fn thread_initialized(&mut self) -> bool {
+    fn thread_started(&mut self) {
+        self.steps.push(Step::Started);
+    }
+
+    fn thread_start_failed(&mut self) {
+        self.steps.push(Step::StartFailed);
+    }
+
+    fn thread_stopping(&mut self) -> bool {
         self.steps
-            .push(Step::ThreadInitialized(self.answers.thread_initialized));
+            .push(Step::Stopping(self.answers.thread_initialized));
         self.answers.thread_initialized
+    }
+
+    fn thread_stopped(&mut self) {
+        self.steps.push(Step::Stopped);
     }
 
     fn join_graphics_thread(&mut self) {
@@ -125,8 +142,9 @@ fn a_successful_init_takes_every_step_in_order() {
             Step::SetIntervals(16_666_666, 8_333_333),
             Step::ResetMainCanvas,
             Step::RestoreCanvases,
+            Step::Starting(true),
             Step::CreateGraphicsThread,
-            Step::SetThreadInitialized(true),
+            Step::Started,
             Step::SignalVideoReset,
         ]
     );
@@ -186,7 +204,7 @@ fn a_failed_canvas_restore_stops_before_the_graphics_thread() {
 }
 
 #[test]
-fn a_failed_graphics_thread_is_never_marked_initialized() {
+fn a_failed_graphics_thread_goes_back_to_down() {
     let mut fake = Fake {
         answers: Answers {
             graphics_thread: false,
@@ -202,10 +220,27 @@ fn a_failed_graphics_thread_is_never_marked_initialized() {
             Step::SetIntervals(16_666_666, 8_333_333),
             Step::ResetMainCanvas,
             Step::RestoreCanvases,
+            Step::Starting(true),
             Step::CreateGraphicsThread,
+            Step::StartFailed,
         ]
     );
     assert!(!fake.steps.contains(&Step::SignalVideoReset));
+}
+
+/// A second thread would overwrite the first one's handle.
+#[test]
+fn an_init_over_a_running_thread_creates_no_second_one() {
+    let mut fake = Fake {
+        answers: Answers {
+            thread_initialized: true,
+            ..Answers::default()
+        },
+        ..Fake::default()
+    };
+
+    assert_eq!(init_video(&mut fake, &info(60, 1)), FAIL);
+    assert_eq!(fake.steps.last(), Some(&Step::Starting(false)));
 }
 
 #[test]
@@ -228,9 +263,9 @@ fn stop_stops_every_mix_inside_the_lock_then_joins_the_thread() {
             Step::StopMixVideo(0),
             Step::StopMixVideo(1),
             Step::UnlockMixes,
-            Step::ThreadInitialized(true),
+            Step::Stopping(true),
             Step::JoinGraphicsThread,
-            Step::SetThreadInitialized(false),
+            Step::Stopped,
         ]
     );
 }
@@ -253,11 +288,11 @@ fn stop_without_a_graphics_thread_never_joins_it() {
             Step::MixCount(1),
             Step::StopMixVideo(0),
             Step::UnlockMixes,
-            Step::ThreadInitialized(false),
+            Step::Stopping(false),
         ]
     );
     assert!(!fake.steps.contains(&Step::JoinGraphicsThread));
-    assert!(!fake.steps.contains(&Step::SetThreadInitialized(false)));
+    assert!(!fake.steps.contains(&Step::Stopped));
 }
 
 #[test]
@@ -277,9 +312,9 @@ fn stop_without_mixes_still_takes_the_lock_and_joins_the_thread() {
             Step::LockMixes,
             Step::MixCount(0),
             Step::UnlockMixes,
-            Step::ThreadInitialized(true),
+            Step::Stopping(true),
             Step::JoinGraphicsThread,
-            Step::SetThreadInitialized(false),
+            Step::Stopped,
         ]
     );
     assert!(

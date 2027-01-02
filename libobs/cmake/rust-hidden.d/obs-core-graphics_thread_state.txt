@@ -1,0 +1,11 @@
+# obs-graphics-thread-state.c.h: the video init and stop change it, the task
+# queue and the shutdown read it, inside libobs; declared in obs-internal.h
+# without EXPORT, so the shims stay hidden (#7715).
+obs_graphics_thread_state_create
+obs_graphics_thread_state_destroy
+obs_graphics_thread_state_starting
+obs_graphics_thread_state_started
+obs_graphics_thread_state_start_failed
+obs_graphics_thread_state_stopping
+obs_graphics_thread_state_stopped
+obs_graphics_thread_state_exists

@@ -180,7 +180,21 @@ static void tq_rec(const char *what, const char *fn, int a, int b, int c)
 
 #define NONE INT_MIN
 
-/* After each call: another destruction queue, video flag, audio output and
+/* One state with a graphics thread and one without, for the whole process. */
+static struct graphics_thread_state *tq_thread_state(bool exists)
+{
+	static struct graphics_thread_state *states[2];
+	if (!states[exists]) {
+		states[exists] = obs_graphics_thread_state_create();
+		if (exists) {
+			obs_graphics_thread_state_starting(states[exists]);
+			obs_graphics_thread_state_started(states[exists]);
+		}
+	}
+	return states[exists];
+}
+
+/* After each call: another destruction queue, graphics thread state, audio output and
  * UI handler. */
 static void tq_clobber(void)
 {
@@ -188,7 +202,8 @@ static void tq_clobber(void)
 		return;
 	tq_clobbers++;
 	tq_core.destruction_task_thread = (os_task_queue_t *)&tq_tokens[TQ_DESTROY0 + tq_clobbers % 3];
-	tq_core.video.thread_initialized = !tq_core.video.thread_initialized;
+	tq_core.video.graphics_thread_state =
+		tq_thread_state(!obs_graphics_thread_state_exists(tq_core.video.graphics_thread_state));
 	tq_core.audio.audio = tq_core.audio.audio ? NULL : (audio_t *)&tq_tokens[4];
 	if (tq_core.ui_task_handler)
 		tq_core.ui_task_handler = tq_core.ui_task_handler == tq_ui_handler_a ? tq_ui_handler_b
@@ -532,7 +547,7 @@ typedef bool (*tq_destroy_fn)(void);
  *   [5] is_graphics_thread; [6] is_audio_thread; [7] obs_core_is_ui_thread();
  *   [8] os_task_queue_inside() off the destroy queue
  *   [9] the UI handler: 0 NULL, 1 A, 2 B
- *   [10] video.thread_initialized; [11] audio.audio set
+ *   [10] the graphics thread exists; [11] audio.audio set
  *   [12] the destruction queue: token 5..7 as 0..2
  *   [13] the os_event_init() calls that fail, a bit each, in call order
  *   [14] os_task_queue_wait()'s result; [15] clobber after each call
@@ -554,7 +569,7 @@ void oracle_task_queue_run(tq_in_fn in, tq_queue_fn queue, tq_destroy_fn destroy
 
 	memset(&tq_core, 0, sizeof(tq_core));
 	tq_core.ui_task_handler = state[9] == 0 ? NULL : state[9] == 1 ? tq_ui_handler_a : tq_ui_handler_b;
-	tq_core.video.thread_initialized = state[10] != 0;
+	tq_core.video.graphics_thread_state = tq_thread_state(state[10] != 0);
 	tq_core.video.tasks_closed = state[18] != 0;
 	tq_core.audio.audio = state[11] ? (audio_t *)&tq_tokens[4] : NULL;
 	tq_core.destruction_task_thread = (os_task_queue_t *)&tq_tokens[TQ_DESTROY0 + state[12]];

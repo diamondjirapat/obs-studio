@@ -436,6 +436,12 @@ static bool obs_init(const char *locale, const char *module_config_path, profile
 		return false;
 	}
 
+	obs->video.graphics_thread_state = obs_graphics_thread_state_create();
+	if (!obs->video.graphics_thread_state) {
+		blog(LOG_ERROR, "obs_startup: failed to create the graphics thread state");
+		return false;
+	}
+
 	obs->name_store_owned = !store;
 	obs->name_store = store ? store : profiler_name_store_create();
 	if (!obs->name_store) {
@@ -604,7 +610,7 @@ void obs_shutdown(void)
 
 	/* A failed reset leaves no graphics thread. The destruction thread may
 	 * wait for a graphics task, and is waited for next (#7953). */
-	if (!obs->video.thread_initialized)
+	if (!obs_graphics_thread_state_exists(obs->video.graphics_thread_state))
 		obs_run_remaining_graphics_tasks();
 
 	/* Destroying a scene queues the destruction of its items' sources
@@ -683,6 +689,7 @@ void obs_shutdown(void)
 	obs_free_graphics();
 	pthread_mutex_destroy(&obs->video.mixes_mutex);
 	pthread_mutex_destroy(&obs->video.encoder_group_mutex);
+	obs_graphics_thread_state_destroy(obs->video.graphics_thread_state);
 	pthread_mutex_destroy(&obs->video.task_mutex);
 	pthread_mutex_destroy(&obs->video.reset_mutex);
 	pthread_mutex_destroy(&obs->audio_reset_mutex);

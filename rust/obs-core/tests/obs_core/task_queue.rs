@@ -325,8 +325,8 @@ impl Host for Model {
         }
         processed
     }
-    fn video_thread_initialized(&mut self) -> bool {
-        self.call("video_thread_initialized");
+    fn graphics_thread_exists(&mut self) -> bool {
+        self.call("graphics_thread_exists");
         self.video_initialized
     }
     fn has_audio(&mut self) -> bool {
@@ -537,7 +537,7 @@ fn queue_wait_order() {
             "event_init 1",
             "graphics_thread",
             "lock Graphics",
-            "video_thread_initialized",
+            "graphics_thread_exists",
             "push Graphics",
             "unlock Graphics",
             "wait 0",
@@ -644,7 +644,7 @@ fn destroy_wait_order() {
     assert_eq!(
         m.calls,
         [
-            "video_thread_initialized",
+            "graphics_thread_exists",
             "has_audio",
             "event_init 0",
             "graphics_thread",

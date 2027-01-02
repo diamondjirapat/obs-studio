@@ -175,6 +175,8 @@ mod gpu_encode_thread;
 mod gpu_encode_thread_parity;
 mod gpu_owner;
 mod gpu_owner_parity;
+mod graphics_thread_state;
+mod graphics_thread_state_parity;
 mod hotkeys_background_status;
 mod hotkeys_background_status_parity;
 mod hotkeys_init;

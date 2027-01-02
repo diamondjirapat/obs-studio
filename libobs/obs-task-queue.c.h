@@ -119,7 +119,7 @@ static bool queue_task(enum obs_task_type type, obs_task_t task, void *param, bo
 			return false;
 		}
 		/* The wait goes on: another thread may still start the video. */
-		const bool no_thread = waited_for && !video->thread_initialized;
+		const bool no_thread = waited_for && !obs_graphics_thread_state_exists(video->graphics_thread_state);
 		deque_push_back(&video->tasks, &info, sizeof(info));
 		pthread_mutex_unlock(&video->task_mutex);
 		if (no_thread)
@@ -172,7 +172,7 @@ bool obs_wait_for_destroy_queue(void)
 	 * and holds references on them while it does. Without either thread
 	 * sources are still destroyed by the destruction thread, so that queue
 	 * is waited for regardless. */
-	const bool wait_video = obs->video.thread_initialized;
+	const bool wait_video = obs_graphics_thread_state_exists(obs->video.graphics_thread_state);
 	const bool wait_audio = obs->audio.audio != NULL;
 	if (wait_video || wait_audio) {
 		if (os_event_init(&info.event, OS_EVENT_TYPE_AUTO) != 0)

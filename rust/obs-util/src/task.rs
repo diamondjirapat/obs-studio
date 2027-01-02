@@ -177,9 +177,10 @@ impl Inner {
         result
     }
 
-    /// Queues the entry `make` returns (called under the lock) and wakes the worker only if it went idle. The flag
-    /// is read and cleared under the same lock the worker sets it under, so
-    /// no wakeup is lost and at most one post is outstanding.
+    /// Queues the entry `make` returns (called under the lock) and wakes the
+    /// worker only if it went idle. The flag is read and cleared under the
+    /// same lock the worker sets it under, so no wakeup is lost and at most
+    /// one post is outstanding.
     fn push(&self, make: impl FnOnce(&State) -> Entry) {
         let wake = self.with_state(|state| {
             let entry = make(state);

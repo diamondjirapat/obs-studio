@@ -25,6 +25,7 @@ use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
 use core::sync::atomic::Ordering;
 
+use crate::graphics_thread_state::GraphicsThreadState;
 use crate::task_queue::{self as tq, Host, Locked, Log, Waiter};
 
 /// `obs_task_t`, NULL as `None`.
@@ -118,8 +119,8 @@ pub unsafe trait Calls {
     /// # Safety
     /// As [`Calls::inside`].
     unsafe fn wait_destroy(queue: *mut c_void) -> bool;
-    /// `obs_task_queue_video_thread_initialized()`.
-    fn video_thread_initialized() -> bool;
+    /// `obs_graphics_thread_state_exists()` of the core's state.
+    fn graphics_thread_exists() -> bool;
     /// `obs_task_queue_has_audio()`: `obs->audio.audio != NULL`.
     fn has_audio() -> bool;
 }
@@ -140,7 +141,7 @@ unsafe extern "C" {
     fn obs_task_queue_lock_audio();
     fn obs_task_queue_push_audio(task: ObsTask, param: *mut c_void);
     fn obs_task_queue_unlock_audio();
-    fn obs_task_queue_video_thread_initialized() -> bool;
+    fn obs_task_queue_graphics_thread_state() -> *const GraphicsThreadState;
     fn obs_task_queue_has_audio() -> bool;
     fn os_task_queue_inside(queue: *mut c_void) -> bool;
     fn os_task_queue_queue_task(queue: *mut c_void, task: ObsTask, param: *mut c_void) -> bool;
@@ -248,9 +249,11 @@ unsafe impl Calls for Libobs {
         // SAFETY: see the trait.
         unsafe { os_task_queue_wait(queue) }
     }
-    fn video_thread_initialized() -> bool {
-        // SAFETY: reads the initialized core's field, as the C did.
-        unsafe { obs_task_queue_video_thread_initialized() }
+    fn graphics_thread_exists() -> bool {
+        // SAFETY: the initialized core's state (or NULL), which lives as long
+        // as the core.
+        unsafe { obs_task_queue_graphics_thread_state().as_ref() }
+            .is_some_and(GraphicsThreadState::exists)
     }
     fn has_audio() -> bool {
         // SAFETY: reads the initialized core's field, as the C did.
@@ -407,8 +410,8 @@ impl<C: Calls> Host for Seam<C> {
         // SAFETY: the core's destruction queue as it came.
         unsafe { C::wait_destroy(queue) }
     }
-    fn video_thread_initialized(&mut self) -> bool {
-        C::video_thread_initialized()
+    fn graphics_thread_exists(&mut self) -> bool {
+        C::graphics_thread_exists()
     }
     fn has_audio(&mut self) -> bool {
         C::has_audio()

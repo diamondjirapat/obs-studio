@@ -15,9 +15,9 @@
  * have to be stable addresses.
  *
  * Compared: the effect log of both runs, the two intervals written to the
- * core, the code the initialize returns and `thread_initialized` after the
- * call. Three mutants of the C side (a dropped signal, the two canvas steps
- * swapped, a failed thread hidden) show the probes see the steps they cover. */
+ * core, the code the initialize returns and the graphics thread's state after
+ * the call. Four mutants of the C side (a dropped signal, the two canvas steps
+ * swapped, a failed thread hidden, a failed start not undone) show the probes see the steps they cover. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,7 +34,7 @@ struct vi_case {
 	uint32_t canvases_ok;
 	/* `obs_host_create_graphics_thread()`'s answer: 0 created it. */
 	int32_t create_thread;
-	/* `thread_initialized` before the call; only `stop_video()` reads it. */
+	/* A graphics thread runs before the call. */
 	uint32_t thread_initialized;
 };
 
@@ -184,6 +184,7 @@ void oracle_vi_arm(const struct vi_case *c)
 {
 	struct vi_fixture *f = vi_current;
 	if (f) {
+		obs_graphics_thread_state_destroy(f->core.video.graphics_thread_state);
 		pthread_mutex_destroy(&f->core.video.mixes_mutex);
 		pthread_mutex_destroy(&f->core.video.task_mutex);
 		free(f);
@@ -199,7 +200,11 @@ void oracle_vi_arm(const struct vi_case *c)
 	f->core.video.mixes.array = NULL;
 	f->core.video.mixes.num = 0;
 	f->core.video.mixes.capacity = 0;
-	f->core.video.thread_initialized = c->thread_initialized != 0;
+	f->core.video.graphics_thread_state = obs_graphics_thread_state_create();
+	if (c->thread_initialized) {
+		obs_graphics_thread_state_starting(f->core.video.graphics_thread_state);
+		obs_graphics_thread_state_started(f->core.video.graphics_thread_state);
+	}
 
 	/* Sentinels: a run that does not write them leaves them visible. */
 	f->core.video.video_frame_interval_ns = 7;
@@ -220,6 +225,8 @@ void oracle_vi_free(void)
 	struct vi_fixture *f = vi_current;
 	if (!f)
 		return;
+	obs_graphics_thread_state_destroy(f->core.video.graphics_thread_state);
+	pthread_mutex_destroy(&f->core.video.task_mutex);
 	pthread_mutex_destroy(&f->core.video.mixes_mutex);
 	free(f);
 	vi_current = NULL;
@@ -248,7 +255,7 @@ void oracle_vi_stop_c(void)
 
 /* The same sequence with one thing wrong, so a probe that still passes has
  * stopped looking: 1 drops the signal, 2 restores the canvases before the main
- * one, 3 hides a failed graphics thread. */
+ * one, 3 hides a failed graphics thread, 4 leaves the state at starting. */
 int oracle_vi_init_c_mutant(int which);
 int oracle_vi_init_c_mutant(int which)
 {
@@ -271,11 +278,16 @@ int oracle_vi_init_c_mutant(int which)
 			return OBS_VIDEO_FAIL;
 	}
 
-	int errorcode = vi_create_graphics_thread(&video->video_thread, obs);
-	if (which != 3 && errorcode != 0)
+	if (!obs_graphics_thread_state_starting(video->graphics_thread_state))
 		return OBS_VIDEO_FAIL;
+	int errorcode = vi_create_graphics_thread(&video->video_thread, obs);
+	if (which != 3 && errorcode != 0) {
+		if (which != 4)
+			obs_graphics_thread_state_start_failed(video->graphics_thread_state);
+		return OBS_VIDEO_FAIL;
+	}
 
-	video->thread_initialized = true;
+	obs_graphics_thread_state_started(video->graphics_thread_state);
 	if (which != 1) {
 		calldata_t parameters = {0};
 		vi_signal_video_reset(obs->signals, "video_reset", &parameters);
@@ -311,7 +323,14 @@ uint64_t oracle_vi_half_frame_interval_ns(void)
 bool oracle_vi_thread_initialized(void);
 bool oracle_vi_thread_initialized(void)
 {
-	return vi_f()->core.video.thread_initialized;
+	return obs_graphics_thread_state_exists(vi_f()->core.video.graphics_thread_state);
+}
+
+/* Whether the next video reset could start a thread. Starts one: last. */
+bool oracle_vi_can_start(void);
+bool oracle_vi_can_start(void)
+{
+	return obs_graphics_thread_state_starting(vi_f()->core.video.graphics_thread_state);
 }
 
 #undef pthread_join
